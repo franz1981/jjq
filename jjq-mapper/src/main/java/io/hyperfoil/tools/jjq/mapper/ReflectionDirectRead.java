@@ -52,7 +52,7 @@ final class ReflectionDirectRead {
     private static final int MAX_OBJECT_DEPTH = 64;
 
     /** Per-slot decode plan: one bound wire name and how to decode its value. */
-    private static final class Slot {
+    static final class Slot {
         final FieldMapping field;        // writeValue target (POJO) and wire name
         final TypeConverter.Kind kind;   // pre-resolved decode strategy
         final Class<?> raw;              // declared type (component type for ARRAY)
@@ -94,10 +94,14 @@ final class ReflectionDirectRead {
     private final MethodHandle spreader;
     /** POJO no-arg constructor (null on the record path). */
     private final MethodHandle noArgConstructor;
+    /** Property creator behind the spreader (null for canonical construction). */
+    private final CreatorSpec creator;
 
     private ReflectionDirectRead(Class<?> type, Slot[] slots, byte[][] keys, int[] hashes,
                                  int[] tableSlots, int[] requiredSlots,
-                                 MethodHandle spreader, MethodHandle noArgConstructor) {
+                                 MethodHandle spreader, MethodHandle noArgConstructor,
+                                 CreatorSpec creator) {
+        this.creator = creator;
         this.type = type;
         this.slots = slots;
         this.keys = keys;
@@ -123,7 +127,7 @@ final class ReflectionDirectRead {
      */
     static ReflectionDirectRead create(Class<?> type, FieldMapping[] deser, boolean pojo,
                                        MethodHandle spreader, MethodHandle noArg,
-                                       Set<String> required) {
+                                       Set<String> required, CreatorSpec creator) {
         List<Slot> slotList = new ArrayList<>(deser.length);
         for (FieldMapping field : deser) {
             if (pojo) {
@@ -174,7 +178,7 @@ final class ReflectionDirectRead {
         }
         int[] tableSlots = n > KEY_TABLE_ABOVE_KEYS ? JqValues.buildKeySlots(keys, hashes) : null;
         return new ReflectionDirectRead(type, slots, keys, hashes, tableSlots, requiredSlots,
-                spreader, noArg);
+                spreader, noArg, creator);
     }
 
     /**
@@ -250,15 +254,49 @@ final class ReflectionDirectRead {
     Object read(byte[] json, JqMapper mapper) {
         JqValues.JqCursor c = JqValues.strictCursor(json);
         if (!c.beginDocument()) throw FALLBACK;
-        return readObjectAt(c, mapper, true, 0);
+        return readObjectAt(c, mapper, true, 0, false);
+    }
+
+    /** The decode plan of a standalone value type, or null when the cursor cannot decode it. */
+    static Slot valueSlot(Class<?> raw, Type generic) {
+        return buildSlot(null, raw, generic, 0, 0);
+    }
+
+    /** Decode one standalone value per its plan. */
+    static Object decode(JqValues.JqCursor c, Slot slot, JqMapper mapper) {
+        return decodeValue(c, slot, mapper, 0);
+    }
+
+    /**
+     * True when decoding the plan never invokes user code (nested mapped
+     * types and enum creators do), so a fallback thrown from it can be
+     * replayed.
+     */
+    static boolean runsNoUserCode(Slot slot, JqMapper mapper) {
+        if (slot.kind == TypeConverter.Kind.RECORD) return false;
+        if (slot.kind == TypeConverter.Kind.ENUM) {
+            var handlers = mapper.enumHandlers(slot.raw);
+            if (handlers.isPresent() && handlers.get().creator() != null) return false;
+        }
+        return slot.element == null || runsNoUserCode(slot.element, mapper);
+    }
+
+    /** True when user code runs only in the final construction of {@link #readObjectAt}. */
+    boolean bindsAtEnd(JqMapper mapper) {
+        for (Slot slot : slots) {
+            if (!runsNoUserCode(slot, mapper)) return false;
+        }
+        return true;
     }
 
     /**
      * Decode one object at the cursor's current position: the field loop,
      * required checks and construction, minus the document framing
-     * (nested values pass {@code checkEnd = false}).
+     * (nested values pass {@code checkEnd = false}). With {@code once},
+     * a failing constructor throws the tree path's binding failure instead
+     * of the fallback signal, so the caller never constructs twice.
      */
-    Object readObjectAt(JqValues.JqCursor c, JqMapper mapper, boolean checkEnd, int depth) {
+    Object readObjectAt(JqValues.JqCursor c, JqMapper mapper, boolean checkEnd, int depth, boolean once) {
         if (depth > MAX_OBJECT_DEPTH) throw FALLBACK;
         if (!c.beginObject()) throw FALLBACK;
         Slot[] slots = this.slots;
@@ -309,6 +347,7 @@ final class ReflectionDirectRead {
             try {
                 return spreader.invoke(args);
             } catch (Throwable t) {
+                if (once) throw ClassMapping.constructionFailure(type, creator, t);
                 throw FALLBACK; // the tree re-runs and wraps identically
             }
         }
@@ -316,6 +355,7 @@ final class ReflectionDirectRead {
         try {
             instance = noArgConstructor.invoke();
         } catch (Throwable t) {
+            if (once) throw ClassMapping.constructionFailure(type, null, t);
             throw FALLBACK;
         }
         for (int i = 0; i < n; i++) {
@@ -442,11 +482,7 @@ final class ReflectionDirectRead {
                 while (c.nextElement()) {
                     elements.add(decodeValue(c, s.element, mapper, depth));
                 }
-                Object array = java.lang.reflect.Array.newInstance(component, elements.size());
-                for (int i = 0; i < elements.size(); i++) {
-                    java.lang.reflect.Array.set(array, i, elements.get(i));
-                }
-                return array;
+                return elements.toArray((Object[]) java.lang.reflect.Array.newInstance(component, 0));
             }
             case MAP -> {
                 if (!c.beginObject()) throw FALLBACK;

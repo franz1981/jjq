@@ -721,9 +721,34 @@ public final class JqMapper {
             }
         }
         if (json.length == 0) return null;
+        RootMapRead rootMap = rootMapPlan(type);
+        if (rootMap != null) {
+            try {
+                return (T) rootMap.read(json, this);
+            } catch (DirectReadFallbackException e) {
+                // Fall through to the generic route.
+            }
+        }
+        DecodeProbe.treeParse();
         JqValue value = JqValues.parseStrict(json);
         if (value instanceof JqNull) return null;
         return fromJqValue(value, type);
+    }
+
+    /** Root {@code Map<String, V>} plans per target type ({@link #NO_ROOT_MAP} = tree path). */
+    private final ConcurrentHashMap<Type, Object> rootMapPlans = new ConcurrentHashMap<>();
+    private static final Object NO_ROOT_MAP = new Object();
+
+    private RootMapRead rootMapPlan(Type type) {
+        if (!(type instanceof ParameterizedType)) return null;
+        Object plan = rootMapPlans.get(type);
+        if (plan == null) {
+            RootMapRead created = RootMapRead.create(type, this);
+            plan = created != null ? created : NO_ROOT_MAP;
+            Object raced = rootMapPlans.putIfAbsent(type, plan);
+            if (raced != null) plan = raced;
+        }
+        return plan == NO_ROOT_MAP ? null : (RootMapRead) plan;
     }
 
     /**
@@ -803,12 +828,14 @@ public final class JqMapper {
         if (!failOnUnknownProperties
                 && mapping instanceof GeneratedMapping<T> gen
                 && gen.supportsDocumentRead()) {
+            DecodeProbe.treeParse();
             JqDocument doc = JqValues.parseDocumentStrict(json);
             if (doc.type() == JqValue.Type.NULL) return null;
             T mapped = gen.fromDocument(doc, this);
             if (mapped != null) return mapped;
             return fromJqValue(doc.toJqValue(), type);
         }
+        DecodeProbe.treeParse();
         JqValue value = JqValues.parseStrict(json);
         if (value instanceof JqNull) return null;
         return fromJqValue(value, type);

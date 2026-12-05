@@ -369,8 +369,19 @@ public final class TypeConverter {
                 Object result = java.lang.reflect.Array.newInstance(component, n);
                 for (int i = 0; i < n; i++) {
                     try {
-                        java.lang.reflect.Array.set(result, i,
-                                convert(arr.get(i), innerKind, component, component, mapper));
+                        Object element = convert(arr.get(i), innerKind, component, component, mapper);
+                        if (result instanceof int[] ints) ints[i] = (Integer) element;
+                        else if (result instanceof long[] longs) longs[i] = (Long) element;
+                        else if (result instanceof double[] doubles) doubles[i] = (Double) element;
+                        else if (result instanceof float[] floats) floats[i] = (Float) element;
+                        else if (result instanceof boolean[] booleans) booleans[i] = (Boolean) element;
+                        else if (result instanceof short[] shorts) shorts[i] = (Short) element;
+                        else if (result instanceof byte[] bytes) bytes[i] = (Byte) element;
+                        else if (result instanceof char[] chars) chars[i] = (Character) element;
+                        else {
+                            if (DecodeProbe.ENABLED) DecodeProbe.REFLECTIVE_ARRAY_STORES.incrementAndGet();
+                            java.lang.reflect.Array.set(result, i, element);
+                        }
                     } catch (JqMapperException e) {
                         throw e.prependPath(i);
                     }
@@ -688,7 +699,7 @@ public final class TypeConverter {
      * abstract class, and not a type with dedicated conversion semantics
      * (Object, collections, maps, scalars, JqValue, Optional).
      */
-    private static boolean isPojoLike(Class<?> targetType) {
+    static boolean isPojoLike(Class<?> targetType) {
         if (targetType.isInterface() || targetType.isArray() || targetType.isEnum()
                 || targetType.isPrimitive() || targetType == Object.class) return false;
         if (java.lang.reflect.Modifier.isAbstract(targetType.getModifiers())) return false;

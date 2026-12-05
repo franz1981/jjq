@@ -200,7 +200,8 @@ final class ClassMapping<T> implements Mapping<T> {
                         : creator == null || !creator.delegating());
         this.directRead = directReadEligible
                 ? ReflectionDirectRead.create(type, deserFields, pojoPath,
-                        spreadConstructor, constructor, required)
+                        spreadConstructor, constructor, required,
+                        creator != null && !creator.delegating() ? creator : null)
                 : null;
     }
 
@@ -235,7 +236,17 @@ final class ClassMapping<T> implements Mapping<T> {
 
     /** Decode a nested object at the cursor through this mapping's plan. */
     Object directReadObjectAt(JqValues.JqCursor cursor, JqMapper mapper, int depth) {
-        return directRead.readObjectAt(cursor, mapper, false, depth);
+        return directRead.readObjectAt(cursor, mapper, false, depth, false);
+    }
+
+    /** True when the direct-read plan runs user code only in its final construction. */
+    boolean directReadBindsAtEnd(JqMapper mapper) {
+        return directRead != null && directRead.bindsAtEnd(mapper);
+    }
+
+    /** Decode a map value at the cursor, constructing at most once. */
+    Object directReadValueAt(JqValues.JqCursor cursor, JqMapper mapper) {
+        return directRead.readObjectAt(cursor, mapper, false, 1, true);
     }
     Set<String> required() { return required; }
     /** Every non-program lookup key (primary names plus aliases). */
@@ -1009,18 +1020,23 @@ final class ClassMapping<T> implements Mapping<T> {
     private T invokeCreatorOrConstruct(Object[] args) {
         try {
             return (T) spreadConstructor.invoke(args);
-        } catch (JqMapperException e) {
-            // Creator bodies throw domain failures with their own paths;
-            // canonical constructors keep the historical wrap.
-            if (creator != null) throw e;
-            throw new JqMapperException("Failed to construct " + type.getName(), e);
         } catch (Throwable e) {
-            if (creator != null) {
-                throw new JqMapperException("Failed to invoke " + creator.label()
-                        + " for " + type.getName(), e);
-            }
-            throw new JqMapperException("Failed to construct " + type.getName(), e);
+            throw constructionFailure(type, creator, e);
         }
+    }
+
+    /**
+     * The binding failure for a throwing constructor or property creator.
+     * Creator bodies throw domain failures with their own paths; canonical
+     * constructors keep the historical wrap.
+     */
+    static JqMapperException constructionFailure(Class<?> type, CreatorSpec creator, Throwable e) {
+        if (creator != null) {
+            if (e instanceof JqMapperException mapped) return mapped;
+            return new JqMapperException("Failed to invoke " + creator.label()
+                    + " for " + type.getName(), e);
+        }
+        return new JqMapperException("Failed to construct " + type.getName(), e);
     }
 
     /**

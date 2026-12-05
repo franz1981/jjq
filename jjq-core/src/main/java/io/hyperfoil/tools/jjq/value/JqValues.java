@@ -2851,6 +2851,54 @@ public final class JqValues {
             return false;
         }
 
+        private int markPos;
+        private int markObjectDepth;
+        private int markPositionalHint;
+        private boolean markCommaRequired;
+        private boolean markArrayCommaRequired;
+
+        /**
+         * Remember the cursor state before a value, so a reader that
+         * abandons the value's typed decode can {@link #reset()} and take
+         * {@link #readValue()} instead. One level: a later mark replaces it.
+         */
+        public void mark() {
+            markPos = r.pos;
+            markObjectDepth = objectDepth;
+            markPositionalHint = positionalHint;
+            markCommaRequired = commaRequired;
+            markArrayCommaRequired = arrayCommaRequired;
+        }
+
+        /** Return to the state of the last {@link #mark()}. */
+        public void reset() {
+            r.pos = markPos;
+            objectDepth = markObjectDepth;
+            positionalHint = markPositionalHint;
+            commaRequired = markCommaRequired;
+            arrayCommaRequired = markArrayCommaRequired;
+            UnknownState u = r.unknown;
+            if (u != null) {
+                if (markObjectDepth < 1) u.d1Count = 0;
+                if (u.deepCounts != null) {
+                    java.util.Arrays.fill(u.deepCounts, Math.max(markObjectDepth + 1, 0), u.deepCounts.length, 0);
+                }
+            }
+        }
+
+        /**
+         * Parse the value at the cursor into a tree with the strict grammar
+         * and options of {@link #parseStrict(byte[], ParseOptions)}, leaving
+         * the cursor after it. Strings of the tree may reference the
+         * cursor's input bytes.
+         *
+         * @return the parsed value
+         * @throws IllegalArgumentException on malformed input
+         */
+        public JqValue readValue() {
+            return parseValueBytes(r, objectDepth);
+        }
+
         /**
          * Validate the end of input after the closing brace.
          *
