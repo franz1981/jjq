@@ -667,15 +667,43 @@ public final class JqMapper {
      * @throws IllegalArgumentException on malformed input (positions included)
      * @throws JqMapperException on binding failures (paths included)
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
     public <T> T fromJsonStrict(byte[] json, Type type) {
+        return strictType(json, 0, json.length, type, false);
+    }
+
+    /**
+     * {@link #fromJsonStrict(byte[], Type)} over a region of a borrowed
+     * array: only {@code length} bytes from {@code offset} are validated
+     * and read, error positions are relative to the region, and nothing
+     * reachable from the result references {@code json} once this method
+     * returns, so the caller may reuse or release the array immediately.
+     * Input that leaves the direct readers is bound from a private copy
+     * of the region.
+     *
+     * @param json   the array holding the JSON document
+     * @param offset the index of the document's first byte
+     * @param length the document's length in bytes
+     * @param type   the target type
+     * @param <T>    the target type
+     * @return the bound value, or null for empty or JSON-null input
+     * @throws IndexOutOfBoundsException when the region is outside the array
+     * @throws IllegalArgumentException on malformed input (positions included)
+     * @throws JqMapperException on binding failures (paths included)
+     */
+    public <T> T fromJsonStrict(byte[] json, int offset, int length, Type type) {
+        java.util.Objects.checkFromIndexSize(offset, length, json.length);
+        return strictType(json, offset, length, type, true);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private <T> T strictType(byte[] json, int offset, int length, Type type, boolean borrowed) {
         if (type instanceof Class<?> raw && raw.isArray()) {
             Class<?> element = raw.getComponentType();
-            if (json.length > 0 && !element.isPrimitive()) {
+            if (length > 0 && !element.isPrimitive()) {
                 DirectReader<?> reader = directArrayReaderFor(element);
                 if (reader != null) {
                     try {
-                        return (T) reader.read(json, this);
+                        return (T) reader.read(json, offset, length, this);
                     } catch (DirectReadFallbackException e) {
                         // Fall through to the generic route.
                     }
@@ -683,7 +711,8 @@ public final class JqMapper {
                     DirectReader<?> elemReader = resolveDirectReader(element);
                     if (elemReader != null) {
                         try {
-                            return (T) DirectReader.readArray(json, (Class) element, (DirectReader) elemReader, this);
+                            return (T) DirectReader.readArray(json, offset, length, (Class) element,
+                                    (DirectReader) elemReader, this);
                         } catch (DirectReadFallbackException e) {
                             // Fall through to the generic route.
                         }
@@ -694,17 +723,17 @@ public final class JqMapper {
         if (type instanceof Class<?> raw
                 && !raw.isPrimitive() && !raw.isInterface()
                 && TypeConverter.routesThroughMapping(raw)) {
-            return (T) fromJsonStrict(json, (Class) raw);
+            return (T) strictClass(json, offset, length, (Class) raw, borrowed);
         }
         if (type instanceof ParameterizedType parameterized
                 && parameterized.getRawType() == java.util.List.class
                 && parameterized.getActualTypeArguments().length == 1
                 && parameterized.getActualTypeArguments()[0] instanceof Class<?> element) {
-            if (json.length > 0) {
+            if (length > 0) {
                 DirectReader<List<?>> reader = directListReaderFor((Class) element);
                 if (reader != null) {
                     try {
-                        return (T) reader.read(json, this);
+                        return (T) reader.read(json, offset, length, this);
                     } catch (DirectReadFallbackException e) {
                         // Fall through to the generic route.
                     }
@@ -712,7 +741,7 @@ public final class JqMapper {
                     DirectReader<?> elemReader = resolveDirectReader(element);
                     if (elemReader != null) {
                         try {
-                            return (T) DirectReader.readList(json, (DirectReader) elemReader, this);
+                            return (T) DirectReader.readList(json, offset, length, (DirectReader) elemReader, this);
                         } catch (DirectReadFallbackException e) {
                             // Fall through to the generic route.
                         }
@@ -720,15 +749,16 @@ public final class JqMapper {
                 }
             }
         }
-        if (json.length == 0) return null;
+        if (length == 0) return null;
         RootMapRead rootMap = rootMapPlan(type);
         if (rootMap != null) {
             try {
-                return (T) rootMap.read(json, this);
+                return (T) rootMap.read(json, offset, length, this);
             } catch (DirectReadFallbackException e) {
                 // Fall through to the generic route.
             }
         }
+        if (borrowed) json = java.util.Arrays.copyOfRange(json, offset, offset + length);
         DecodeProbe.treeParse();
         JqValue value = JqValues.parseStrict(json);
         if (value instanceof JqNull) return null;
@@ -777,7 +807,29 @@ public final class JqMapper {
      * @throws JqMapperException on binding failures (paths included)
      */
     public <T> T fromJsonStrict(byte[] json, Class<T> type) {
-        if (json.length == 0) return null;
+        return strictClass(json, 0, json.length, type, false);
+    }
+
+    /**
+     * {@link #fromJsonStrict(byte[], Class)} over a region of a borrowed
+     * array, with the contract of
+     * {@link #fromJsonStrict(byte[], int, int, Type)}.
+     *
+     * @param json   the array holding the JSON document
+     * @param offset the index of the document's first byte
+     * @param length the document's length in bytes
+     * @param type   the target type
+     * @param <T>    the target type
+     * @return the bound value, or null for empty or JSON-null input
+     * @throws IndexOutOfBoundsException when the region is outside the array
+     */
+    public <T> T fromJsonStrict(byte[] json, int offset, int length, Class<T> type) {
+        java.util.Objects.checkFromIndexSize(offset, length, json.length);
+        return strictClass(json, offset, length, type, true);
+    }
+
+    private <T> T strictClass(byte[] json, int offset, int length, Class<T> type, boolean borrowed) {
+        if (length == 0) return null;
         // Explicit registration consults first and needs no mapping
         // resolution on a hit: registered readers may cover targets
         // getMapping cannot serve (classes without a no-arg constructor,
@@ -798,7 +850,7 @@ public final class JqMapper {
         }
         if (reader != null) {
             try {
-                return reader.read(json, this);
+                return reader.read(json, offset, length, this);
             } catch (DirectReadFallbackException e) {
                 // Fall through to the generic route: it reproduces today's
                 // exact behavior for coercions, binding errors and syntax
@@ -817,11 +869,12 @@ public final class JqMapper {
         // back to the routes below, which reproduce today's behavior.
         if (mapping instanceof ClassMapping<T> cm && cm.supportsDirectRead()) {
             try {
-                return cm.readDirect(json, this);
+                return cm.readDirect(json, offset, length, this);
             } catch (DirectReadFallbackException e) {
                 // Fall through to the generic route below.
             }
         }
+        if (borrowed) json = java.util.Arrays.copyOfRange(json, offset, offset + length);
         // Sparse @JqField projection records: parse strictly into a zero-ref
         // JqDocument tape (SIMD-accelerated with jjq-vector) and extract fields
         // directly off the tape instead of building a full JqValue tree.
@@ -912,7 +965,7 @@ public final class JqMapper {
             // non-canonical input re-runs the lenient route below.
             if (mapping instanceof ClassMapping<T> cm && cm.supportsDirectRead()) {
                 try {
-                    return cm.readDirect(json, this);
+                    return cm.readDirect(json, 0, json.length, this);
                 } catch (DirectReadFallbackException | IllegalArgumentException e) {
                     // Fall through to lenient parse + bind.
                 }

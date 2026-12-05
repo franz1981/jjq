@@ -105,9 +105,9 @@ final class RootMapRead {
      * @throws DirectReadFallbackException before any value was bound, to
      *         bind the whole document through the tree instead
      */
-    Object read(byte[] json, JqMapper mapper) {
+    Object read(byte[] json, int offset, int length, JqMapper mapper) {
         ParseOptions options = ParseOptions.defaults();
-        JqValues.JqCursor c = JqValues.strictCursor(json, options);
+        JqValues.JqCursor c = JqValues.strictCursor(json, offset, length, options);
         if (!c.beginDocument()) return null;
         if (!c.beginObject()) throw FALLBACK;
         LinkedHashMap<String, Object> map = new LinkedHashMap<>();
@@ -137,11 +137,11 @@ final class RootMapRead {
             return map;
         } catch (DirectReadFallbackException e) {
             if (!bound) throw e;
-            requireWellFormed(json, options);
+            requireWellFormed(json, offset, length, options);
             throw new JqMapperException("Cannot bind " + mapType.getTypeName()
                     + ": document left the direct path after values were bound");
         } catch (JqMapperException | IllegalArgumentException e) {
-            requireWellFormed(json, options);
+            requireWellFormed(json, offset, length, options);
             throw e;
         }
     }
@@ -169,8 +169,8 @@ final class RootMapRead {
     }
 
     /** Malformed input wins over any binding failure, as on the tree path. */
-    private static void requireWellFormed(byte[] json, ParseOptions options) {
+    private static void requireWellFormed(byte[] json, int offset, int length, ParseOptions options) {
         DecodeProbe.treeParse();
-        JqValues.parseStrict(json, options);
+        JqValues.parseStrict(json, offset, length, options);
     }
 }

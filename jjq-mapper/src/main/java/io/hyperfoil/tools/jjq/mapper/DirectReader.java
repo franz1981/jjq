@@ -49,6 +49,25 @@ public interface DirectReader<T> {
     T read(byte[] json, JqMapper mapper);
 
     /**
+     * Read one JSON document from a region of an array the caller may
+     * reuse as soon as this method returns: nothing reachable from the
+     * result may reference {@code json}. The default copies the region and
+     * calls {@link #read(byte[], JqMapper)}; cursor-based readers override
+     * it with {@link JqValues#strictCursor(byte[], int, int)}.
+     *
+     * @param json   the array holding the document
+     * @param offset the index of the document's first byte
+     * @param length the document's length in bytes
+     * @param mapper the application mapper
+     * @return the constructed value
+     * @throws DirectReadFallbackException to run the existing path instead
+     */
+    default T read(byte[] json, int offset, int length, JqMapper mapper) {
+        return read(offset == 0 && length == json.length
+                ? json : java.util.Arrays.copyOfRange(json, offset, offset + length), mapper);
+    }
+
+    /**
      * Decode one object at the cursor's current position: the same field
      * loop, required checks and construction as {@link #read}, minus the
      * document framing. Generated list readers drive this per array
@@ -117,7 +136,13 @@ public interface DirectReader<T> {
      * tree allocation.
      */
     static <E> java.util.List<E> readList(byte[] json, DirectReader<E> elemReader, JqMapper mapper) {
-        var cursor = JqValues.strictCursor(json);
+        return readList(json, 0, json.length, elemReader, mapper);
+    }
+
+    /** {@link #readList(byte[], DirectReader, JqMapper)} over a region of {@code json}. */
+    static <E> java.util.List<E> readList(byte[] json, int offset, int length,
+            DirectReader<E> elemReader, JqMapper mapper) {
+        var cursor = JqValues.strictCursor(json, offset, length);
         if (!cursor.beginDocument()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         var list = new java.util.ArrayList<E>();
@@ -142,7 +167,14 @@ public interface DirectReader<T> {
     @SuppressWarnings("unchecked")
     static <E> E[] readArray(byte[] json, Class<E> componentType,
             DirectReader<E> elemReader, JqMapper mapper) {
-        java.util.List<E> list = readList(json, elemReader, mapper);
+        return readArray(json, 0, json.length, componentType, elemReader, mapper);
+    }
+
+    /** {@link #readArray(byte[], Class, DirectReader, JqMapper)} over a region of {@code json}. */
+    @SuppressWarnings("unchecked")
+    static <E> E[] readArray(byte[] json, int offset, int length, Class<E> componentType,
+            DirectReader<E> elemReader, JqMapper mapper) {
+        java.util.List<E> list = readList(json, offset, length, elemReader, mapper);
         E[] arr = (E[]) java.lang.reflect.Array.newInstance(componentType, list.size());
         return list.toArray(arr);
     }
@@ -165,6 +197,11 @@ public interface DirectReader<T> {
             @Override
             public java.util.List<E> read(byte[] json, JqMapper mapper) {
                 return readList(json, elementReader, mapper);
+            }
+
+            @Override
+            public java.util.List<E> read(byte[] json, int offset, int length, JqMapper mapper) {
+                return readList(json, offset, length, elementReader, mapper);
             }
         };
     }
@@ -190,6 +227,11 @@ public interface DirectReader<T> {
             @Override
             public E[] read(byte[] json, JqMapper mapper) {
                 return readList(json, elementReader, mapper).toArray(empty);
+            }
+
+            @Override
+            public E[] read(byte[] json, int offset, int length, JqMapper mapper) {
+                return readList(json, offset, length, elementReader, mapper).toArray(empty);
             }
         };
     }

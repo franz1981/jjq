@@ -1384,7 +1384,8 @@ public final class JqValues {
         JqValue result = parseValueBytes(reader, 0);
         reader.skipWs();
         if (reader.pos < reader.end) {
-            String input = originalForError != null ? originalForError.trim() : new String(bytes, StandardCharsets.UTF_8).trim();
+            String input = originalForError != null ? originalForError.trim()
+                    : new String(bytes, docStart, length, StandardCharsets.UTF_8).trim();
             throw new IllegalArgumentException(
                     "Invalid numeric literal at EOF at line 1, column " + input.length()
                             + " (while parsing '" + input + "')");
@@ -1644,7 +1645,39 @@ public final class JqValues {
      *         {@link #parseStrict(byte[])} reports them
      */
     public static JqCursor strictCursor(byte[] bytes) {
-        return new JqCursor(bytes, ParseOptions.defaults());
+        return new JqCursor(bytes, 0, bytes.length, ParseOptions.defaults());
+    }
+
+    /**
+     * Open a strict token cursor over a region of a UTF-8 byte array.
+     * Only the region is validated and read; a byte-order mark is
+     * recognized at the region's start and error positions are relative
+     * to it. Decoded strings and numbers are copies: nothing the cursor's
+     * typed readers return references {@code bytes}.
+     *
+     * @param bytes  the array holding the JSON document (not retained)
+     * @param offset the index of the document's first byte
+     * @param length the document's length in bytes
+     * @return a cursor positioned before the document
+     * @throws IndexOutOfBoundsException when the region is outside the array
+     * @throws IllegalArgumentException on malformed UTF-8 or NUL/BOM policy
+     *         violation inside the region
+     */
+    public static JqCursor strictCursor(byte[] bytes, int offset, int length) {
+        return new JqCursor(bytes, offset, length, ParseOptions.defaults());
+    }
+
+    /**
+     * {@link #strictCursor(byte[], int, int)} with explicit strict-parse options.
+     *
+     * @param bytes   the array holding the JSON document (not retained)
+     * @param offset  the index of the document's first byte
+     * @param length  the document's length in bytes
+     * @param options the strict-parse options (non-null)
+     * @return a cursor positioned before the document
+     */
+    public static JqCursor strictCursor(byte[] bytes, int offset, int length, ParseOptions options) {
+        return new JqCursor(bytes, offset, length, options);
     }
 
     /**
@@ -1655,7 +1688,7 @@ public final class JqValues {
      * @return a cursor positioned before the document
      */
     public static JqCursor strictCursor(byte[] bytes, ParseOptions options) {
-        return new JqCursor(bytes, options);
+        return new JqCursor(bytes, 0, bytes.length, options);
     }
 
     /**
@@ -1730,6 +1763,8 @@ public final class JqValues {
 
         private final JsonByteReader r;
         private final ParseOptions options;
+        /** Index of the document's first byte in the reader's array. */
+        private final int start;
         /** True once a value was read and the next field needs a comma. */
         private boolean commaRequired;
         /** True once an array element was decoded and a separator must follow. */
@@ -1752,10 +1787,12 @@ public final class JqValues {
          */
         private int positionalHint;
 
-        private JqCursor(byte[] bytes, ParseOptions options) {
-            validateStrictInput(bytes, 0, bytes.length, options);
+        private JqCursor(byte[] bytes, int offset, int length, ParseOptions options) {
+            java.util.Objects.checkFromIndexSize(offset, length, bytes.length);
+            validateStrictInput(bytes, offset, length, options);
             this.options = options;
-            JsonByteReader reader = new JsonByteReader(bytes, 0, bytes.length);
+            this.start = offset;
+            JsonByteReader reader = new JsonByteReader(bytes, offset, offset + length);
             reader.strict = true;
             reader.maxDepth = options.maxDepth();
             reader.setDuplicatePolicy(options.duplicatePolicy());
@@ -1773,14 +1810,14 @@ public final class JqValues {
             JsonByteReader r = this.r;
             byte[] d = r.data;
             int e = r.end;
-            int p = 0;
+            int p = start;
             while (p < e && isWsByte(d[p])) p++;
             if (p >= e) return false;
             if (e - p >= 3 && (d[p] & 0xFF) == 0xEF
                     && (d[p + 1] & 0xFF) == 0xBB && (d[p + 2] & 0xFF) == 0xBF) {
                 if (options.bomPolicy() == ParseOptions.BomPolicy.REJECT) {
                     StringBuilder sb = new StringBuilder("Byte-order mark (BOM) rejected");
-                    appendPosition(sb, d, 0, p);
+                    appendPosition(sb, d, start, p);
                     throw new IllegalArgumentException(sb.toString());
                 }
                 p += 3;

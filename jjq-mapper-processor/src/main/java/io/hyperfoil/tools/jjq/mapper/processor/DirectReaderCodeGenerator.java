@@ -309,7 +309,13 @@ final class DirectReaderCodeGenerator {
         sb.append("        @Override\n");
         sb.append("        public ").append(targetSourceName)
           .append(" read(byte[] _json, JqMapper _mapper) {\n");
-        sb.append("            var _c = io.hyperfoil.tools.jjq.value.JqValues.strictCursor(_json);\n");
+        sb.append("            return read(_json, 0, _json.length, _mapper);\n");
+        sb.append("        }\n\n");
+
+        sb.append("        @Override\n");
+        sb.append("        public ").append(targetSourceName)
+          .append(" read(byte[] _json, int _offset, int _length, JqMapper _mapper) {\n");
+        sb.append("            var _c = io.hyperfoil.tools.jjq.value.JqValues.strictCursor(_json, _offset, _length);\n");
         sb.append("            if (!_c.beginDocument()) throw io.hyperfoil.tools.jjq.mapper.DirectReadFallbackException.INSTANCE;\n");
         sb.append("            return readObject(_c, _mapper, true);\n");
         sb.append("        }\n\n");

@@ -82,6 +82,27 @@ class DirectReaderProcessorTest {
     }
 
     @Test
+    void generatedReaderDecodesARegionOfALargerArray() throws Exception {
+        String src = """
+                package drslice;
+                import io.hyperfoil.tools.jjq.mapper.JqMapped;
+                @JqMapped
+                public record Point(String name, int x) {}
+                """;
+        try (URLClassLoader loader = compile(new String[]{"drslice.Point"}, new String[]{src})) {
+            @SuppressWarnings("unchecked")
+            DirectReader<Object> reader = (DirectReader<Object>) loadMapping(loader, "drslice.Point").directReader();
+            byte[] doc = utf8("{\"name\":\"p\",\"x\":4}");
+            byte[] array = new byte[doc.length + 6];
+            java.util.Arrays.fill(array, (byte) 0xFF);
+            System.arraycopy(doc, 0, array, 3, doc.length);
+            Object point = reader.read(array, 3, doc.length, null);
+            assertEquals("Point[name=p, x=4]", point.toString());
+            assertThrows(IllegalArgumentException.class, () -> reader.read(array, null));
+        }
+    }
+
+    @Test
     void richRecordEmitsDirectReaderAndMatchesTreeAcrossAllFeatures() throws Exception {
         String innerSrc = """
                 package drtest;

@@ -231,7 +231,12 @@ final class ClassMapping<T> implements Mapping<T> {
      */
     @SuppressWarnings("unchecked")
     T readDirect(byte[] json, JqMapper mapper) {
-        return (T) directRead.read(json, mapper);
+        return readDirect(json, 0, json.length, mapper);
+    }
+
+    @SuppressWarnings("unchecked")
+    T readDirect(byte[] json, int offset, int length, JqMapper mapper) {
+        return (T) directRead.read(json, offset, length, mapper);
     }
 
     /** Decode a nested object at the cursor through this mapping's plan. */
