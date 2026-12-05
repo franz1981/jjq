@@ -927,6 +927,10 @@ public class JjqProcessor {
             throw new IllegalArgumentException(
                     "jjq: private types use the reflective path: " + name);
         }
+        if (schema.anySetter() != null) {
+            JjqAnySetterReaders.generate(output, type, schema);
+            return;
+        }
         List<BindingSchema.Field> fields = schema.fields();
         // Quarkus Jackson 3 profile: null or absent input for a primitive
         // leaves the canonical path, so the mapper alone decides the error.
@@ -2003,7 +2007,7 @@ public class JjqProcessor {
         }
     }
 
-    private static Expr emitPrimitiveArrayValue(BlockCreator e, Class<?> arrayType, Expr cursor,
+    static Expr emitPrimitiveArrayValue(BlockCreator e, Class<?> arrayType, Expr cursor,
             boolean rejectNull) {
         MethodDesc m;
         if (arrayType == int[].class) m = M_DR_INT_ARRAY;
@@ -2519,6 +2523,11 @@ public class JjqProcessor {
     }
     private static void collectNestedHelpers(BindingSchema schema, JqMapper probeMapper,
             Set<Class<?>> visited, List<Class<?>> order) {
+        Class<?> anyValue = JjqAnySetterReaders.valueHelper(schema);
+        if (anyValue != null && visited.add(anyValue)) {
+            order.add(anyValue);
+            collectNestedHelpers(probeMapper.bindingSchemaFor(anyValue), probeMapper, visited, order);
+        }
         for (BindingSchema.Field field : schema.fields()) {
             // The helper closure covers every record class a field's reader
             // needs: record fields, collection elements, Optional inners.

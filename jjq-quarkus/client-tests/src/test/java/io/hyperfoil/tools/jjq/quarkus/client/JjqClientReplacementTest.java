@@ -48,7 +48,8 @@ class JjqClientReplacementTest {
             .overrideConfigKey("quarkus.rest-client.remote.url",
                     "http://127.0.0.1:" + REMOTE_PORT)
             .withApplicationRoot(jar -> jar.addClasses(RemoteApi.class, RemoteApi.Unbound.class, RenamedApi.class,
-                    Fetcher.class, Element.class, Order.class))
+                    Fetcher.class, Element.class, Order.class, SymbolTable.class, ElementTable.class,
+                    ShellsTable.class))
             .addAdditionalDependency(ShrinkWrap.create(JavaArchive.class).addClass(Renamed.class));
 
     @Inject
@@ -68,6 +69,20 @@ class JjqClientReplacementTest {
         assertArrayEquals(new int[] { 2, 8, 1 }, remote.shells().await().indefinitely().get("Na"));
         assertEquals(Element.class.getName() + "_DirectReader",
                 mapper.directReaderFor(Element.class).getClass().getName());
+    }
+
+    @Test
+    void readsTablesThroughTheirGeneratedAnySetterReaders() {
+        ElementTable elements = remote.elementTable().await().indefinitely();
+        assertEquals(new Element("Hydrogen", 1, 1), elements.get("H"));
+        assertNull(elements.get("Xx"));
+        ShellsTable shells = remote.shellsTable().await().indefinitely();
+        assertArrayEquals(new int[] { 2, 8, 1 }, shells.get("Na"));
+        assertArrayEquals(new int[] { 1 }, shells.get("H"));
+        assertEquals(ElementTable.class.getName() + "_DirectReader",
+                mapper.directReaderFor(ElementTable.class).getClass().getName());
+        assertEquals(ShellsTable.class.getName() + "_DirectReader",
+                mapper.directReaderFor(ShellsTable.class).getClass().getName());
     }
 
     @Test

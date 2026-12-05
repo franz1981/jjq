@@ -37,7 +37,8 @@ class JjqRestReplacementTest {
                     ElementResponse.class, ShellsResponse.class, ReplacementResource.Owned.class,
                     ReplacementResource.Intercepted.class, ReplacementResource.OwnedWriter.class,
                     ReplacementResource.Marker.class, ReplacementResource.Rejecting.class,
-                    ReplacementResource.Exposed.class, ProtectedBase.class))
+                    ReplacementResource.Exposed.class, ProtectedBase.class,
+                    ReplacementResource.ShellsTable.class))
             .setLogRecordPredicate(record -> record.getMessage() != null && record.getMessage().contains("jjq:"))
             .assertLogRecords(records -> {
                 List<String> messages = records.stream().map(LogRecord::getMessage).toList();
@@ -116,6 +117,19 @@ class JjqRestReplacementTest {
         given().contentType(ContentType.JSON).body("{\"x\":1}")
                 .when().post("/replacement/rejecting")
                 .then().statusCode(400);
+    }
+
+    @Test
+    void tableIsReadAndWrittenThroughItsGeneratedAnyMembers() {
+        given().contentType(ContentType.JSON).body("{\"Na\":[2,8,1],\"H\":[1]}")
+                .when().post("/replacement/table")
+                .then().statusCode(200).body("Na", contains(2, 8, 1)).body("H", contains(1))
+                .body("seen", contains(2));
+        assertEquals(JjqProcessor.directReaderClassNameFor(ReplacementResource.ShellsTable.class.getName()),
+                mapper.directReaderFor(ReplacementResource.ShellsTable.class).getClass().getName());
+        assertEquals(JjqEndpointBindingsProcessor.directWriterClassNameFor(
+                ReplacementResource.ShellsTable.class.getName()),
+                mapper.directWriterFor(ReplacementResource.ShellsTable.class).getClass().getName());
     }
 
     @Test

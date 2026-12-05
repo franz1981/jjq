@@ -48,6 +48,27 @@ public class ReplacementResource {
     public static class Exposed extends ProtectedBase {
     }
 
+    public static final class ShellsTable {
+        private final java.util.Map<String, int[]> shells = new java.util.LinkedHashMap<>();
+
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void put(String symbol, int[] value) {
+            shells.put(symbol, value);
+        }
+
+        @com.fasterxml.jackson.annotation.JsonAnyGetter
+        public java.util.Map<String, int[]> entries() {
+            return shells;
+        }
+    }
+
+    @POST
+    @Path("table")
+    public ShellsTable table(ShellsTable table) {
+        table.put("seen", new int[] { table.entries().size() });
+        return table;
+    }
+
     @NameBinding
     @Target({ ElementType.METHOD, ElementType.TYPE })
     @Retention(RetentionPolicy.RUNTIME)

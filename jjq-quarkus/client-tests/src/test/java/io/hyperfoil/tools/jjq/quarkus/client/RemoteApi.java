@@ -24,6 +24,14 @@ public interface RemoteApi {
     @Path("shells")
     Uni<Map<String, int[]>> shells();
 
+    @GET
+    @Path("elements")
+    Uni<ElementTable> elementTable();
+
+    @GET
+    @Path("shells")
+    Uni<ShellsTable> shellsTable();
+
     @POST
     @Path("orders/{id}")
     Uni<String> place(String id, @QueryParam("q") String q, Order order);
