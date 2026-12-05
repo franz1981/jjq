@@ -158,14 +158,16 @@ public class JjqProcessor {
     private static final MethodDesc M_DR_OFFSET_DATE_TIME = MethodDesc.of(DirectReader.class, "readOffsetDateTime", java.time.OffsetDateTime.class, JqValues.JqCursor.class);
     private static final MethodDesc M_DR_ZONED_DATE_TIME = MethodDesc.of(DirectReader.class, "readZonedDateTime", java.time.ZonedDateTime.class, JqValues.JqCursor.class);
     private static final MethodDesc M_DR_DURATION = MethodDesc.of(DirectReader.class, "readDuration", java.time.Duration.class, JqValues.JqCursor.class);
-    private static final MethodDesc M_DR_INT_ARRAY = MethodDesc.of(DirectReader.class, "readIntArray", int[].class, JqValues.JqCursor.class);
-    private static final MethodDesc M_DR_LONG_ARRAY = MethodDesc.of(DirectReader.class, "readLongArray", long[].class, JqValues.JqCursor.class);
-    private static final MethodDesc M_DR_DOUBLE_ARRAY = MethodDesc.of(DirectReader.class, "readDoubleArray", double[].class, JqValues.JqCursor.class);
-    private static final MethodDesc M_DR_FLOAT_ARRAY = MethodDesc.of(DirectReader.class, "readFloatArray", float[].class, JqValues.JqCursor.class);
-    private static final MethodDesc M_DR_BOOLEAN_ARRAY = MethodDesc.of(DirectReader.class, "readBooleanArray", boolean[].class, JqValues.JqCursor.class);
-    private static final MethodDesc M_DR_SHORT_ARRAY = MethodDesc.of(DirectReader.class, "readShortArray", short[].class, JqValues.JqCursor.class);
-    private static final MethodDesc M_DR_BYTE_ARRAY = MethodDesc.of(DirectReader.class, "readByteArray", byte[].class, JqValues.JqCursor.class);
-    private static final MethodDesc M_DR_CHAR_ARRAY = MethodDesc.of(DirectReader.class, "readCharArray", char[].class, JqValues.JqCursor.class);
+    private static final MethodDesc M_STRICT_SLICE = MethodDesc.of(JqValues.class, "strictCursor",
+            JqValues.JqCursor.class, byte[].class, int.class, int.class);
+    private static final MethodDesc M_DR_INT_ARRAY = MethodDesc.of(DirectReader.class, "readIntArray", int[].class, JqValues.JqCursor.class, boolean.class);
+    private static final MethodDesc M_DR_LONG_ARRAY = MethodDesc.of(DirectReader.class, "readLongArray", long[].class, JqValues.JqCursor.class, boolean.class);
+    private static final MethodDesc M_DR_DOUBLE_ARRAY = MethodDesc.of(DirectReader.class, "readDoubleArray", double[].class, JqValues.JqCursor.class, boolean.class);
+    private static final MethodDesc M_DR_FLOAT_ARRAY = MethodDesc.of(DirectReader.class, "readFloatArray", float[].class, JqValues.JqCursor.class, boolean.class);
+    private static final MethodDesc M_DR_BOOLEAN_ARRAY = MethodDesc.of(DirectReader.class, "readBooleanArray", boolean[].class, JqValues.JqCursor.class, boolean.class);
+    private static final MethodDesc M_DR_SHORT_ARRAY = MethodDesc.of(DirectReader.class, "readShortArray", short[].class, JqValues.JqCursor.class, boolean.class);
+    private static final MethodDesc M_DR_BYTE_ARRAY = MethodDesc.of(DirectReader.class, "readByteArray", byte[].class, JqValues.JqCursor.class, boolean.class);
+    private static final MethodDesc M_DR_CHAR_ARRAY = MethodDesc.of(DirectReader.class, "readCharArray", char[].class, JqValues.JqCursor.class, boolean.class);
 
     private static final DotName JQ_MAPPED = DotName.createSimple(JqMapped.class.getName());
     private static final DotName JQ_TYPE = DotName.createSimple("io.hyperfoil.tools.jjq.mapper.JqType");
@@ -1240,7 +1242,7 @@ public class JjqProcessor {
                             LocalVar value = newValueLocal(bc, field);
                             bc.ifElse(bc.eq(peek, cNull),
                                     t -> emitNullRead(t, strictPrimitives && field.primitive(), mReadNull, cur),
-                                    e -> emitTypedRead(e, field, cur, value, peek,
+                                    e -> emitTypedRead(e, field, strictPrimitives, cur, value, peek,
                                             mc.this_(), map, nestedReaderFields,
                                             arrayTemplateFields, wireEnumHelpers,
                                             cNull, mPeek, mReadNull,
@@ -1314,7 +1316,7 @@ public class JjqProcessor {
                                     });
                                 } else {
                                     emitFieldCase(sc, i, fields.get(i),
-                                            strictPrimitives && fields.get(i).primitive(),
+                                            strictPrimitives && fields.get(i).primitive(), strictPrimitives,
                                             cursor, values.get(i),
                                             self, mapper, nestedReaderFields, arrayTemplateFields,
                                             wireEnumHelpers,
@@ -1762,7 +1764,8 @@ public class JjqProcessor {
     /** Emit one field case: colon, peek, null-or-typed read (the duplicate
      *  check lives in the shared seenBits mask above the switch). */
     private static void emitFieldCase(io.quarkus.gizmo2.creator.SwitchCreator sc, int index,
-            BindingSchema.Field field, boolean nullFallsBack, LocalVar cursor, LocalVar value,
+            BindingSchema.Field field, boolean nullFallsBack, boolean rejectNullElements,
+            LocalVar cursor, LocalVar value,
             Expr self, Expr mapper, Map<BindingSchema.Field, FieldDesc> nestedReaders,
             Map<BindingSchema.Field, FieldDesc> arrayTemplates,
             Map<Class<?>, MethodDesc> wireEnumHelpers,
@@ -1779,7 +1782,7 @@ public class JjqProcessor {
             // Explicit null counts as present and keeps the mapping default.
             b.ifElse(b.eq(peek, cNull),
                     t -> emitNullRead(t, nullFallsBack, mReadNull, cursor),
-                    e -> emitTypedRead(e, field, cursor, value, peek,
+                    e -> emitTypedRead(e, field, rejectNullElements, cursor, value, peek,
                             self, mapper, nestedReaders, arrayTemplates, wireEnumHelpers,
                             cNull, mPeek, mReadNull,
                             cString, cNumber, cTrue, cFalse,
@@ -1789,7 +1792,7 @@ public class JjqProcessor {
     }
 
     /** Emit the canonical typed read for one field (mismatch means fallback). */
-    private static void emitTypedRead(BlockCreator e, BindingSchema.Field field,
+    private static void emitTypedRead(BlockCreator e, BindingSchema.Field field, boolean rejectNullElements,
             Expr cursor, LocalVar value, LocalVar peek,
             Expr self, Expr mapper, Map<BindingSchema.Field, FieldDesc> nestedReaders,
             Map<BindingSchema.Field, FieldDesc> arrayTemplates,
@@ -1845,7 +1848,7 @@ public class JjqProcessor {
             }
             case LIST, SET, ARRAY -> {
                 if (BindingSchema.isPrimitiveArray(field.kind(), javaType)) {
-                    e.set(value, emitPrimitiveArrayValue(e, javaType, cursor));
+                    e.set(value, emitPrimitiveArrayValue(e, javaType, cursor, rejectNullElements));
                 } else {
                     e.set(value, emitCollectionValue(e, field.kind(), field.javaType(),
                             BindingSchema.collectionElementClass(field), field.javaName(),
@@ -1871,7 +1874,7 @@ public class JjqProcessor {
                 TypeConverter.Kind innerKind = TypeConverter.resolveKind(innerClass, innerType);
                 if (BindingSchema.isPrimitiveArray(innerKind, innerClass)) {
                     e.set(value, e.invokeStatic(M_OPTIONAL_OF,
-                            emitPrimitiveArrayValue(e, innerClass, cursor)));
+                            emitPrimitiveArrayValue(e, innerClass, cursor, rejectNullElements)));
                 } else if (innerKind == TypeConverter.Kind.LIST || innerKind == TypeConverter.Kind.SET
                         || innerKind == TypeConverter.Kind.ARRAY) {
                     Expr coll = emitCollectionValue(e, innerKind, innerClass,
@@ -1963,7 +1966,8 @@ public class JjqProcessor {
         }
     }
 
-    private static Expr emitPrimitiveArrayValue(BlockCreator e, Class<?> arrayType, Expr cursor) {
+    private static Expr emitPrimitiveArrayValue(BlockCreator e, Class<?> arrayType, Expr cursor,
+            boolean rejectNull) {
         MethodDesc m;
         if (arrayType == int[].class) m = M_DR_INT_ARRAY;
         else if (arrayType == long[].class) m = M_DR_LONG_ARRAY;
@@ -1974,7 +1978,7 @@ public class JjqProcessor {
         else if (arrayType == byte[].class) m = M_DR_BYTE_ARRAY;
         else if (arrayType == char[].class) m = M_DR_CHAR_ARRAY;
         else throw new IllegalArgumentException("jjq: unsupported primitive array " + arrayType.getName());
-        return e.invokeStatic(m, cursor);
+        return e.invokeStatic(m, cursor, Const.of(rejectNull));
     }
 
     private static Expr emitMapValue(BlockCreator e, Class<?> valueClass, String javaName,
