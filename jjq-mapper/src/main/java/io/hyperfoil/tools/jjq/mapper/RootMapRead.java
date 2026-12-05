@@ -45,6 +45,11 @@ final class RootMapRead {
         this.reader = reader;
     }
 
+    private static final int MAX_EXPECTED_ENTRIES = 1024;
+
+    /** Entry count of the last decoded document, as a sizing hint; a stale read only costs a resize. */
+    private int expectedEntries;
+
     /** The plan for {@code type}, or null when the tree path keeps serving it. */
     static RootMapRead create(Type type, JqMapper mapper) {
         if (!(type instanceof ParameterizedType pt)) return null;
@@ -111,7 +116,9 @@ final class RootMapRead {
         JqValues.JqCursor c = JqValues.strictCursor(json, offset, length, options);
         if (!c.beginDocument()) return null;
         if (!c.beginObject()) throw FALLBACK;
-        LinkedHashMap<String, Object> map = new LinkedHashMap<>();
+        int expected = expectedEntries;
+        LinkedHashMap<String, Object> map = expected == 0
+                ? new LinkedHashMap<>() : LinkedHashMap.newLinkedHashMap(expected);
         boolean bound = false;
         try {
             while (c.nextField()) {
@@ -135,6 +142,8 @@ final class RootMapRead {
                 map.put(key, value);
             }
             if (!c.endInput()) throw FALLBACK;
+            int size = map.size();
+            if (size != expected) expectedEntries = Math.min(size, MAX_EXPECTED_ENTRIES);
             return map;
         } catch (DirectReadFallbackException e) {
             if (!bound) throw e;
