@@ -41,7 +41,9 @@ final class EndpointReport {
         SERVED,
         DECLINED,
         UNKNOWN,
-        SKIPPED
+        SKIPPED,
+        /** Replacement mode: the entity is bound at I/O time from the type the provider receives. */
+        DYNAMIC
     }
 
     /** Request body (IN) or response (OUT). */
@@ -105,6 +107,26 @@ final class EndpointReport {
             "jakarta.ws.rs.core.StreamingOutput");
 
     private EndpointReport() {
+    }
+
+    /**
+     * Replacement-mode report: jjq owns every JSON entity, so each
+     * discovered entity is either served from its declared type or dynamic.
+     */
+    static List<Entry> entityReportEntries(List<JjqRestEntityBuildItem> entities) {
+        var entries = new ArrayList<Entry>();
+        for (JjqRestEntityBuildItem entity : entities) {
+            boolean in = entity.getDirection() == JjqRestEntityBuildItem.Direction.SERVER_REQUEST
+                    || entity.getDirection() == JjqRestEntityBuildItem.Direction.CLIENT_RESPONSE;
+            entries.add(new Entry(entity.getHttpMethod(), entity.getEndpoint(), in ? Direction.IN : Direction.OUT,
+                    entity.isDynamic() ? "" : entity.getType().toString(),
+                    entity.isDynamic() ? Verdict.DYNAMIC : Verdict.SERVED,
+                    entity.isDynamic() ? entity.getReason() : null));
+        }
+        entries.sort(Comparator.comparing(Entry::path)
+                .thenComparing(Entry::httpMethod)
+                .thenComparing(e -> e.direction().name()));
+        return entries;
     }
 
     /**
