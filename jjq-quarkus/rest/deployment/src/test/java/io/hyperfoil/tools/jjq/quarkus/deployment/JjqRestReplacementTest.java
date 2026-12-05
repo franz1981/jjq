@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -97,6 +98,13 @@ class JjqRestReplacementTest {
         given().contentType(ContentType.JSON).body("{\"x\":1}")
                 .when().post("/replacement/rejecting")
                 .then().statusCode(400);
+    }
+
+    @Test
+    void memberTheGeneratedWriterCannotAccessIsWrittenByTheMapper() {
+        given().when().get("/replacement/exposed")
+                .then().statusCode(200).body("secret", equalTo("s"));
+        assertNull(mapper.directWriterFor(ReplacementResource.Exposed.class));
     }
 
     @Test
