@@ -51,11 +51,11 @@ public class JjqJsonServerMessageBodyWriter implements ServerMessageBodyWriter<O
         BytOutput out = JqValues.acquireByteBuffer();
         try {
             JjqRestEntities.write(mapper, value, out);
-            JjqVertxBuffers.endResponse(out, context);
         } catch (Throwable t) {
             JqValues.discardByteBuffer(out);
             throw t;
         }
+        JjqVertxBuffers.endResponse(out, context);
     }
 
     @Override
@@ -67,10 +67,10 @@ public class JjqJsonServerMessageBodyWriter implements ServerMessageBodyWriter<O
         BytOutput out = JqValues.acquireByteBuffer();
         try {
             JjqRestEntities.write(mapper, value, out);
-            JqValues.writeByteBuffer(out, entityStream);
         } catch (Throwable t) {
             JqValues.discardByteBuffer(out);
             throw t;
         }
+        JqValues.writeByteBuffer(out, entityStream);
     }
 }

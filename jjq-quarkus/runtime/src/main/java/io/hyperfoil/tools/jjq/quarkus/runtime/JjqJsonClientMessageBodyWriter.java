@@ -41,10 +41,10 @@ public class JjqJsonClientMessageBodyWriter implements MessageBodyWriter<Object>
         BytOutput out = JqValues.acquireByteBuffer();
         try {
             JjqRestEntities.write(mapper, value, out);
-            JqValues.writeByteBuffer(out, entityStream);
         } catch (Throwable t) {
             JqValues.discardByteBuffer(out);
             throw t;
         }
+        JqValues.writeByteBuffer(out, entityStream);
     }
 }

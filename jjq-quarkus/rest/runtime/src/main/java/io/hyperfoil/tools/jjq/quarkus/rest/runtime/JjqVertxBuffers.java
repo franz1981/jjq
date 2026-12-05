@@ -6,6 +6,7 @@ import io.hyperfoil.tools.jjq.value.JqValues;
 import io.netty.buffer.ByteBuf;
 import io.quarkus.vertx.utils.NoBoundChecksBuffer;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.impl.buffer.VertxByteBufAllocator;
 import io.vertx.ext.web.RequestBody;
 import org.jboss.resteasy.reactive.server.spi.ServerHttpResponse;
@@ -27,29 +28,52 @@ final class JjqVertxBuffers {
     private JjqVertxBuffers() {}
 
     /**
-     * Finish the HTTP response from jjq's thread-local {@link BytOutput}
-     * and apply the buffer retention check. On Vert.x, copies once straight
-     * into a pooled direct Netty {@link ByteBuf} wrapped in
-     * {@link NoBoundChecksBuffer} so Vert.x sets {@code content-length}
-     * automatically with its pre-hashed header constant.
+     * Finish the HTTP response from jjq's pooled {@link BytOutput}, which
+     * this method returns to its pool exactly once, whether or not the
+     * response can be ended. On Vert.x, copies once straight into a pooled
+     * direct Netty {@link ByteBuf} wrapped in {@link NoBoundChecksBuffer}
+     * so Vert.x sets {@code content-length} automatically with its
+     * pre-hashed header constant.
      */
     static void endResponse(BytOutput out, ServerRequestContext context) {
         ServerHttpResponse response = context.serverResponse();
         if (response instanceof VertxResteasyReactiveRequestContext vertxCtx) {
-            int len = out.size();
-            ByteBuf direct = VertxByteBufAllocator.POOLED_ALLOCATOR.directBuffer(len);
+            ByteBuf direct;
             try {
-                direct.writeBytes(out.rawBytes(), 0, len);
-            } catch (Throwable t) {
-                direct.release();
-                throw t;
+                int len = out.size();
+                direct = VertxByteBufAllocator.POOLED_ALLOCATOR.directBuffer(len);
+                try {
+                    direct.writeBytes(out.rawBytes(), 0, len);
+                } catch (Throwable t) {
+                    direct.release();
+                    throw t;
+                }
+            } finally {
+                JqValues.discardByteBuffer(out);
             }
-            vertxCtx.end(new NoBoundChecksBuffer(direct));
-            JqValues.discardByteBuffer(out);
+            end(vertxCtx.unwrap(HttpServerResponse.class), direct);
         } else {
             byte[] body = JqValues.releaseByteBuffer(out);
             response.setResponseHeader(CONTENT_LENGTH, Integer.toString(body.length));
             response.end(body);
+        }
+    }
+
+    /**
+     * Hand a direct buffer to the response, which owns it from the moment
+     * it is marked ended. A response that refuses the buffer, because it
+     * had ended already or fails before ending, leaves it to this method;
+     * a failure after that point (an end handler, say) does not.
+     */
+    static void end(HttpServerResponse response, ByteBuf direct) {
+        boolean ended = response.ended();
+        try {
+            response.end(new NoBoundChecksBuffer(direct));
+        } catch (Throwable t) {
+            if (ended || !response.ended()) {
+                direct.release();
+            }
+            throw t;
         }
     }
 
