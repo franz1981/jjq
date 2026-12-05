@@ -1,0 +1,70 @@
+package io.hyperfoil.tools.jjq.quarkus.deployment;
+
+import java.util.List;
+
+import io.hyperfoil.tools.jjq.quarkus.runtime.JjqBuildTimeConfig;
+import io.hyperfoil.tools.jjq.quarkus.runtime.JjqJsonClientMessageBodyReader;
+import io.hyperfoil.tools.jjq.quarkus.runtime.JjqJsonClientMessageBodyWriter;
+import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
+import io.quarkus.deployment.Capabilities;
+import io.quarkus.deployment.Capability;
+import io.quarkus.deployment.annotations.BuildProducer;
+import io.quarkus.deployment.annotations.BuildStep;
+import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
+import io.quarkus.rest.client.reactive.spi.RegisteredRestClientBuildItem;
+import io.quarkus.resteasy.reactive.spi.MessageBodyReaderBuildItem;
+import io.quarkus.resteasy.reactive.spi.MessageBodyWriterBuildItem;
+import jakarta.ws.rs.RuntimeType;
+
+/**
+ * REST client side of {@code quarkus.jjq.rest-replacement}: the JSON
+ * reader and writer the Jackson client extension would register, and the
+ * entities of the registered client interfaces.
+ */
+public class JjqRestClientProcessor {
+
+    private static final List<String> READ_MEDIA_TYPES = List.of("application/json", "application/x-ndjson",
+            "application/stream+json");
+    private static final List<String> WRITE_MEDIA_TYPES = List.of("application/json");
+
+    @BuildStep
+    void registerClientProviders(Capabilities capabilities, JjqBuildTimeConfig config,
+            BuildProducer<AdditionalBeanBuildItem> additionalBeans,
+            BuildProducer<MessageBodyReaderBuildItem> readers,
+            BuildProducer<MessageBodyWriterBuildItem> writers) {
+        if (!config.restReplacement() || capabilities.isMissing(Capability.REST_CLIENT_REACTIVE)) {
+            return;
+        }
+        additionalBeans.produce(AdditionalBeanBuildItem.builder()
+                .addBeanClass(JjqJsonClientMessageBodyReader.class.getName())
+                .addBeanClass(JjqJsonClientMessageBodyWriter.class.getName())
+                .setUnremovable()
+                .build());
+        readers.produce(new MessageBodyReaderBuildItem.Builder(
+                JjqJsonClientMessageBodyReader.class.getName(), Object.class.getName())
+                .setMediaTypeStrings(READ_MEDIA_TYPES)
+                .setBuiltin(true)
+                .setRuntimeType(RuntimeType.CLIENT)
+                .build());
+        writers.produce(new MessageBodyWriterBuildItem.Builder(
+                JjqJsonClientMessageBodyWriter.class.getName(), Object.class.getName())
+                .setMediaTypeStrings(WRITE_MEDIA_TYPES)
+                .setBuiltin(true)
+                .setRuntimeType(RuntimeType.CLIENT)
+                .build());
+    }
+
+    @BuildStep
+    void discoverClientEntities(JjqBuildTimeConfig config, CombinedIndexBuildItem combinedIndex,
+            List<RegisteredRestClientBuildItem> clients, BuildProducer<JjqRestEntityBuildItem> entities) {
+        if (!config.restReplacement()) {
+            return;
+        }
+        for (RegisteredRestClientBuildItem client : clients) {
+            for (JjqRestEntityBuildItem entity : JjqClientEntityDiscovery.discover(combinedIndex.getIndex(),
+                    client.getClassInfo())) {
+                entities.produce(entity);
+            }
+        }
+    }
+}

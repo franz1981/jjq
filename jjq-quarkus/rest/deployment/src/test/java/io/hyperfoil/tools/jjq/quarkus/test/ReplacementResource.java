@@ -1,0 +1,113 @@
+package io.hyperfoil.tools.jjq.quarkus.test;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.lang.annotation.Annotation;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
+
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NameBinding;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.MultivaluedMap;
+import jakarta.ws.rs.ext.MessageBodyWriter;
+import jakarta.ws.rs.ext.Provider;
+import jakarta.ws.rs.ext.WriterInterceptor;
+import jakarta.ws.rs.ext.WriterInterceptorContext;
+
+/** Unannotated records served by jjq in replacement mode. */
+@Path("/replacement")
+public class ReplacementResource {
+
+    public record ElementResponse(String name, int number, int group) {
+    }
+
+    public record ShellsResponse(int[] shells) {
+    }
+
+    public record Owned(String value) {
+    }
+
+    @NameBinding
+    @Target({ ElementType.METHOD, ElementType.TYPE })
+    @Retention(RetentionPolicy.RUNTIME)
+    public @interface Intercepted {
+    }
+
+    @GET
+    @Path("element")
+    public ElementResponse element() {
+        return new ElementResponse("Sodium", 11, 1);
+    }
+
+    @GET
+    @Path("shells")
+    public ShellsResponse shells() {
+        return new ShellsResponse(new int[] { 2, 8, 1 });
+    }
+
+    @GET
+    @Path("text")
+    @Produces(MediaType.APPLICATION_JSON)
+    public String text() {
+        return "{\"raw\":true}";
+    }
+
+    @POST
+    @Path("vendor")
+    @Consumes("application/vnd.jjq+json")
+    @Produces("application/vnd.jjq+json")
+    public ElementResponse vendor(@QueryParam("group") int group, ElementResponse element) {
+        return new ElementResponse(element.name(), element.number(), group);
+    }
+
+    @GET
+    @Path("owned")
+    public Owned owned() {
+        return new Owned("x");
+    }
+
+    @GET
+    @Path("intercepted")
+    @Intercepted
+    public ShellsResponse intercepted() {
+        return new ShellsResponse(new int[] { 2 });
+    }
+
+    @Provider
+    @Produces(MediaType.APPLICATION_JSON)
+    public static class OwnedWriter implements MessageBodyWriter<Object> {
+
+        @Override
+        public boolean isWriteable(Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType) {
+            return type == Owned.class;
+        }
+
+        @Override
+        public void writeTo(Object owned, Class<?> type, Type genericType, Annotation[] annotations,
+                MediaType mediaType, MultivaluedMap<String, Object> httpHeaders, OutputStream entityStream)
+                throws IOException {
+            entityStream.write("{\"owner\":\"application\"}".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @Provider
+    @Intercepted
+    public static class Marker implements WriterInterceptor {
+
+        @Override
+        public void aroundWriteTo(WriterInterceptorContext context) throws IOException {
+            context.getHeaders().putSingle("X-Intercepted", "true");
+            context.proceed();
+        }
+    }
+}

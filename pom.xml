@@ -153,6 +153,16 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>io.hyperfoil.tools</groupId>
+                <artifactId>jjq-quarkus-rest</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.hyperfoil.tools</groupId>
+                <artifactId>jjq-quarkus-rest-deployment</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>
                 <artifactId>jackson-annotations</artifactId>
                 <version>${jackson.annotations.version}</version>

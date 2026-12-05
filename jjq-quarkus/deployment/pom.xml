@@ -39,80 +39,13 @@
             <artifactId>jakarta.ws.rs-api</artifactId>
             <scope>provided</scope>
         </dependency>
-        <!-- Test-only: extension integration tests -->
         <dependency>
             <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-junit-internal</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-rest</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.rest-assured</groupId>
-            <artifactId>rest-assured</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- Plain Jackson 3 library for the conflict test's augmentation
-             classpath (version managed by quarkus-bom). A bare library
-             provides no Quarkus capability, so the positive tests are
-             unaffected. -->
-        <dependency>
-            <groupId>tools.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-hibernate-orm</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-jdbc-h2</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- Test classpath copy for the augmentation classloader: quarkus-bom
-             excludes byte-buddy from hibernate-core, and bootstrap builds the
-             augmentation classpath from application dependencies. Without this,
-             HibernateEntityEnhancer fails with NoClassDefFoundError in tests. -->
-        <dependency>
-            <groupId>net.bytebuddy</groupId>
-            <artifactId>byte-buddy</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.hyperfoil.tools</groupId>
-            <artifactId>jjq-mapper-processor</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <!-- Bridge modules under test: their presence on the test classpath
-             is what the extension must detect (no bridge = no registration).
-             They bring jackson-annotations / jsonb-api for fixtures. -->
-        <dependency>
-            <groupId>io.hyperfoil.tools</groupId>
-            <artifactId>jjq-mapper-jackson</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.hyperfoil.tools</groupId>
-            <artifactId>jjq-mapper-jsonb</artifactId>
-            <scope>test</scope>
+            <artifactId>quarkus-rest-client-spi-deployment</artifactId>
         </dependency>
     </dependencies>
-
     <build>
         <plugins>
-            <plugin>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <systemPropertyVariables>
-                        <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
-                    </systemPropertyVariables>
-                </configuration>
-            </plugin>
             <plugin>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <executions>
@@ -124,18 +57,6 @@
                                     <groupId>io.quarkus</groupId>
                                     <artifactId>quarkus-extension-processor</artifactId>
                                     <version>${quarkus.version}</version>
-                                </path>
-                            </annotationProcessorPaths>
-                        </configuration>
-                    </execution>
-                    <execution>
-                        <id>default-testCompile</id>
-                        <configuration>
-                            <annotationProcessorPaths>
-                                <path>
-                                    <groupId>io.hyperfoil.tools</groupId>
-                                    <artifactId>jjq-mapper-processor</artifactId>
-                                    <version>${project.version}</version>
                                 </path>
                             </annotationProcessorPaths>
                         </configuration>

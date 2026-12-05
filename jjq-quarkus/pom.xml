@@ -16,6 +16,9 @@
     <modules>
         <module>runtime</module>
         <module>deployment</module>
+        <module>rest/runtime</module>
+        <module>rest/deployment</module>
+        <module>client-tests</module>
         <module>integration-tests</module>
     </modules>
 

@@ -22,13 +22,6 @@ import org.jboss.jandex.DotName;
 import org.jboss.jandex.IndexView;
 import org.jboss.logging.Logger;
 
-import io.hyperfoil.tools.jjq.jakarta.JqBadRequestException;
-import io.hyperfoil.tools.jjq.jakarta.JqBadRequestExceptionMapper;
-import io.hyperfoil.tools.jjq.jakarta.JqValueParamConverterProvider;
-import io.hyperfoil.tools.jjq.quarkus.runtime.JjqServerMessageBodyReader;
-import io.hyperfoil.tools.jjq.quarkus.runtime.JjqServerMessageBodyWriter;
-import io.hyperfoil.tools.jjq.quarkus.runtime.JjqValueServerMessageBodyReader;
-import io.hyperfoil.tools.jjq.quarkus.runtime.JjqValueServerMessageBodyWriter;
 import io.hyperfoil.tools.jjq.mapper.BindingSchema;
 import io.hyperfoil.tools.jjq.mapper.DirectReadFallbackException;
 import io.hyperfoil.tools.jjq.mapper.DirectReader;
@@ -39,6 +32,7 @@ import io.hyperfoil.tools.jjq.mapper.JqMapperException;
 import io.hyperfoil.tools.jjq.mapper.GeneratedMapping;
 import io.hyperfoil.tools.jjq.mapper.KeyPolyConfig;
 import io.hyperfoil.tools.jjq.mapper.KeyPolyMapping;
+import io.hyperfoil.tools.jjq.mapper.MappingProfile;
 import io.hyperfoil.tools.jjq.mapper.PolyConfig;
 import io.hyperfoil.tools.jjq.mapper.PolyMapping;
 import io.hyperfoil.tools.jjq.jakarta.JqProblemPolicy;
@@ -71,14 +65,8 @@ import io.quarkus.gizmo2.creator.BlockCreator;
 import io.quarkus.gizmo2.desc.ConstructorDesc;
 import io.quarkus.gizmo2.desc.FieldDesc;
 import io.quarkus.gizmo2.desc.MethodDesc;
-import io.quarkus.resteasy.reactive.spi.MessageBodyReaderBuildItem;
-import io.quarkus.resteasy.reactive.spi.MessageBodyWriterBuildItem;
-import io.quarkus.resteasy.reactive.spi.ExceptionMapperBuildItem;
-import io.quarkus.resteasy.reactive.spi.ParamConverterBuildItem;
 import io.quarkus.runtime.configuration.ConfigurationException;
 import jakarta.inject.Singleton;
-import jakarta.ws.rs.Priorities;
-import jakarta.ws.rs.RuntimeType;
 
 /**
  * {@code jjq-quarkus} deployment processor (issue #65).
@@ -183,36 +171,10 @@ public class JjqProcessor {
     private static final DotName JQ_TYPE = DotName.createSimple("io.hyperfoil.tools.jjq.mapper.JqType");
     private static final DotName JQ_NAME = DotName.createSimple("io.hyperfoil.tools.jjq.mapper.JqName");
     private static final DotName JQ_KEYS = DotName.createSimple("io.hyperfoil.tools.jjq.mapper.JqKeys");
-    private static final DotName SINGLETON = DotName.createSimple(Singleton.class.getName());
-
-    private static final String JSON = "application/json";
-
-    /** Wire type for RFC 9457 problem details (no JAX-RS constant exists). */
-    private static final String PROBLEM_JSON = "application/problem+json";
-
-    /**
-     * Never loaded as a class (the application may not have http-problem):
-     * registration below passes this name as a string only.
-     */
-    private static final String HTTP_PROBLEM_CLASS = "io.quarkiverse.httpproblem.HttpProblem";
-
     /** REST JSON engines whose presence keeps HttpProblem on the engine path. */
     private static final java.util.Set<String> JSON_ENGINE_ARTIFACTS = java.util.Set.of(
             "quarkus-rest-jackson", "quarkus-resteasy-jackson",
             "quarkus-rest-jsonb", "quarkus-resteasy-jsonb");
-
-    private static final String[] BODY_PROVIDER_CLASSES = {
-            // Portable jjq-jakarta MessageBodyReader/Writer classes are
-            // deliberately NOT CDI beans in Quarkus: their @Provider
-            // annotations would make Quarkus bean scanning register them as
-            // competing serialisers alongside the Quarkus server SPI versions.
-            JjqServerMessageBodyReader.class.getName(),
-            JjqServerMessageBodyWriter.class.getName(),
-            JjqValueServerMessageBodyReader.class.getName(),
-            JjqValueServerMessageBodyWriter.class.getName(),
-            JqValueParamConverterProvider.class.getName(),
-            JqBadRequestExceptionMapper.class.getName(),
-    };
 
     /**
      * Annotation bridges auto-registered when their modules are application
@@ -256,7 +218,7 @@ public class JjqProcessor {
      * Whether the engine-free problem writer applies: http-problem present
      * and no JSON engine able to serve it instead (issue #176).
      */
-    static boolean problemWriterWanted(Collection<ResolvedDependency> dependencies) {
+    public static boolean problemWriterWanted(Collection<ResolvedDependency> dependencies) {
         return httpProblemPresent(dependencies) && !jsonEnginePresent(dependencies);
     }
 
@@ -314,6 +276,27 @@ public class JjqProcessor {
                             + "Either remove quarkus-jackson (including quarkus-rest-jackson or quarkus-resteasy-jackson,"
                             + " which depend on it) and keep jjq-quarkus,"
                             + " or remove jjq-quarkus and keep Jackson.")));
+        }
+    }
+
+    static final String REPLACEMENT_PROPERTY = "quarkus.jjq.rest-replacement";
+    static final String JACKSON_BRIDGE = "io.hyperfoil.tools:jjq-mapper-jackson";
+
+    static boolean jacksonBridgePresent(Collection<ResolvedDependency> dependencies) {
+        return dependencies.stream().anyMatch(d -> JACKSON_BRIDGE.equals(d.getGroupId() + ":" + d.getArtifactId()));
+    }
+
+    @BuildStep
+    void requireJacksonBridgeForReplacement(JjqBuildTimeConfig config, CurateOutcomeBuildItem curateOutcome,
+            ValidationPhaseBuildItem validationPhase,
+            BuildProducer<ValidationPhaseBuildItem.ValidationErrorBuildItem> validationErrors) {
+        if (config.restReplacement()
+                && !jacksonBridgePresent(curateOutcome.getApplicationModel().getDependencies())) {
+            validationErrors.produce(new ValidationPhaseBuildItem.ValidationErrorBuildItem(new ConfigurationException(
+                    REPLACEMENT_PROPERTY + "=true requires the dependency " + JACKSON_BRIDGE
+                            + ", which binds the Jackson annotations of the data model.\n"
+                            + "Add " + JACKSON_BRIDGE + " to the application, or set "
+                            + REPLACEMENT_PROPERTY + "=false.")));
         }
     }
 
@@ -926,6 +909,9 @@ public class JjqProcessor {
                     "jjq: private types use the reflective path: " + name);
         }
         List<BindingSchema.Field> fields = schema.fields();
+        // Quarkus Jackson 3 profile: null or absent input for a primitive
+        // leaves the canonical path, so the mapper alone decides the error.
+        boolean strictPrimitives = schema.profile() == MappingProfile.QUARKUS_JACKSON_3;
         if (fields.size() > DIRECT_READER_MAX_FIELDS) {
             throw new IllegalArgumentException("jjq: " + name + " has " + fields.size()
                     + " fields, readers support up to " + DIRECT_READER_MAX_FIELDS);
@@ -1253,7 +1239,7 @@ public class JjqProcessor {
                             LocalVar peek = bc.localVar("pk", bc.invokeVirtual(mPeek, cur));
                             LocalVar value = newValueLocal(bc, field);
                             bc.ifElse(bc.eq(peek, cNull),
-                                    t -> ifNotFallback(t, t.invokeVirtual(mReadNull, cur)),
+                                    t -> emitNullRead(t, strictPrimitives && field.primitive(), mReadNull, cur),
                                     e -> emitTypedRead(e, field, cur, value, peek,
                                             mc.this_(), map, nestedReaderFields,
                                             arrayTemplateFields, wireEnumHelpers,
@@ -1327,7 +1313,9 @@ public class JjqProcessor {
                                                 : b.invokeVirtual(fieldReaders.get(fi), self, cursor));
                                     });
                                 } else {
-                                    emitFieldCase(sc, i, fields.get(i), cursor, values.get(i),
+                                    emitFieldCase(sc, i, fields.get(i),
+                                            strictPrimitives && fields.get(i).primitive(),
+                                            cursor, values.get(i),
                                             self, mapper, nestedReaderFields, arrayTemplateFields,
                                             wireEnumHelpers,
                                             cNull,
@@ -1350,6 +1338,16 @@ public class JjqProcessor {
                         // strict validation, preserving syntax-before-binding
                         // failure precedence; declaration order matches
                         // TypeConverter.checkRequired exactly.
+                        if (strictPrimitives && !pojo) {
+                            long primitives = 0L;
+                            for (int i = 0; i < fields.size(); i++) {
+                                if (fields.get(i).primitive()) primitives |= 1L << i;
+                            }
+                            if (primitives != 0L) {
+                                bc.if_(bc.ne(bc.and(seenBits, Const.of(primitives)), Const.of(primitives)),
+                                        b -> b.throw_(b.getStaticField(FALLBACK_INSTANCE)));
+                            }
+                        }
                         for (String wire : schema.required()) {
                             long mask = 1L << indexOfWire(fields, wire);
                             bc.if_(bc.eq(bc.and(seenBits, Const.of(mask)), Const.of(0L)),
@@ -1753,10 +1751,18 @@ public class JjqProcessor {
                 "jjq: field '" + field.wireName() + "' has unsupported type " + javaType.getName());
     }
 
+    private static void emitNullRead(BlockCreator b, boolean fallsBack, MethodDesc mReadNull, Expr cursor) {
+        if (fallsBack) {
+            b.throw_(b.getStaticField(FALLBACK_INSTANCE));
+        } else {
+            ifNotFallback(b, b.invokeVirtual(mReadNull, cursor));
+        }
+    }
+
     /** Emit one field case: colon, peek, null-or-typed read (the duplicate
      *  check lives in the shared seenBits mask above the switch). */
     private static void emitFieldCase(io.quarkus.gizmo2.creator.SwitchCreator sc, int index,
-            BindingSchema.Field field, LocalVar cursor, LocalVar value,
+            BindingSchema.Field field, boolean nullFallsBack, LocalVar cursor, LocalVar value,
             Expr self, Expr mapper, Map<BindingSchema.Field, FieldDesc> nestedReaders,
             Map<BindingSchema.Field, FieldDesc> arrayTemplates,
             Map<Class<?>, MethodDesc> wireEnumHelpers,
@@ -1772,7 +1778,7 @@ public class JjqProcessor {
             LocalVar peek = b.localVar("pk_" + field.javaName(), b.invokeVirtual(mPeek, cursor));
             // Explicit null counts as present and keeps the mapping default.
             b.ifElse(b.eq(peek, cNull),
-                    t -> ifNotFallback(t, t.invokeVirtual(mReadNull, cursor)),
+                    t -> emitNullRead(t, nullFallsBack, mReadNull, cursor),
                     e -> emitTypedRead(e, field, cursor, value, peek,
                             self, mapper, nestedReaders, arrayTemplates, wireEnumHelpers,
                             cNull, mPeek, mReadNull,
@@ -2312,7 +2318,10 @@ public class JjqProcessor {
         java.util.Set<String> reusedMappingDirectReaders = new java.util.LinkedHashSet<>();
         java.util.Map<String, Class<?>> reusedMappingListReaders = new java.util.LinkedHashMap<>();
         java.util.Map<String, Class<?>> reusedMappingArrayReaders = new java.util.LinkedHashMap<>();
-        List<String> directReaderClassNames = generateDirectReaders(config.directReaders(),
+        // In replacement mode every reader is owned by the endpoint
+        // bindings (JjqEndpointBindingsProcessor), one owner per type.
+        boolean replacement = config.restReplacement();
+        List<String> directReaderClassNames = generateDirectReaders(config.directReaders() && !replacement,
                 combinedIndex.getIndex(), mappedTypes, bridges, config.failOnUnknownProperties(),
                 new GeneratedBeanGizmo2Adaptor(generatedBeans), directReaders,
                 directListReaders, directArrayReaders,
@@ -2323,7 +2332,8 @@ public class JjqProcessor {
                 directReaderClassNames, directListReaders, directArrayReaders,
                 reusedMappingDirectReaders, reusedMappingListReaders, reusedMappingArrayReaders,
                 polyFamilies, keyFamilies,
-                httpProblemPresent(curateOutcome.getApplicationModel().getDependencies()));
+                httpProblemPresent(curateOutcome.getApplicationModel().getDependencies()),
+                replacement ? MappingProfile.QUARKUS_JACKSON_3 : MappingProfile.JJQ, true);
     }
 
     /**
@@ -2520,6 +2530,27 @@ public class JjqProcessor {
             java.util.Map<String, Class<?>> reusedMappingArrayReaders,
             java.util.Map<Class<?>, PolyConfig> polyFamilies, java.util.Map<Class<?>, KeyPolyConfig> keyFamilies,
             boolean alwaysProblemDetails) {
+        generateMapperProducer(output, mappingClassNames, failOnUnknownProperties, bridgeClassNames,
+                enumBindingClassNames, directReaderClassNames, directListReaders, directArrayReaders,
+                reusedMappingDirectReaders, reusedMappingListReaders, reusedMappingArrayReaders,
+                polyFamilies, keyFamilies, alwaysProblemDetails, MappingProfile.JJQ, false);
+    }
+
+    /**
+     * @param profile          the mapper's binding profile, baked in as a constant
+     * @param endpointBindings whether the mapper also takes the bindings of
+     *                         {@link JjqEndpointBindingsProcessor#BINDINGS_CLASS}, a class generated after
+     *                         this producer and referenced by name only
+     */
+    static void generateMapperProducer(ClassOutput output, List<String> mappingClassNames,
+            boolean failOnUnknownProperties, List<String> bridgeClassNames, List<String> enumBindingClassNames,
+            List<String> directReaderClassNames, java.util.Map<Class<?>, String> directListReaders,
+            java.util.Map<Class<?>, String> directArrayReaders,
+            java.util.Set<String> reusedMappingDirectReaders,
+            java.util.Map<String, Class<?>> reusedMappingListReaders,
+            java.util.Map<String, Class<?>> reusedMappingArrayReaders,
+            java.util.Map<Class<?>, PolyConfig> polyFamilies, java.util.Map<Class<?>, KeyPolyConfig> keyFamilies,
+            boolean alwaysProblemDetails, MappingProfile profile, boolean endpointBindings) {
         Gizmo gizmo = Gizmo.create(output).withDebugInfo(false).withParameters(false);
         gizmo.class_(PRODUCER_CLASS, cc -> {
             cc.defaultConstructor();
@@ -2536,6 +2567,12 @@ public class JjqProcessor {
                             MethodDesc.of(JqMapper.Builder.class, "failOnUnknownProperties",
                                     JqMapper.Builder.class, boolean.class),
                             builder, Const.of(failOnUnknownProperties)));
+                    if (profile != MappingProfile.JJQ) {
+                        bc.set(builder, bc.invokeVirtual(
+                                MethodDesc.of(JqMapper.Builder.class, "profile",
+                                        JqMapper.Builder.class, MappingProfile.class),
+                                builder, Const.of(profile)));
+                    }
                     for (String bridge : bridgeClassNames) {
                         bc.set(builder, bc.invokeVirtual(
                                 MethodDesc.of(JqMapper.Builder.class, "bridge",
@@ -2626,6 +2663,12 @@ public class JjqProcessor {
                                         JqMapper.Builder.class, Class.class, KeyPolyConfig.class),
                                 builder, Const.of(keys.getKey()), emitKeyConfig(bc, keys.getValue())));
                     }
+                    if (endpointBindings) {
+                        bc.invokeStatic(io.quarkus.gizmo2.desc.ClassMethodDesc.of(
+                                ClassDesc.of(JjqEndpointBindingsProcessor.BINDINGS_CLASS),
+                                "register", void.class, JqMapper.Builder.class),
+                                List.of(builder));
+                    }
                     bc.return_(bc.invokeVirtual(
                             MethodDesc.of(JqMapper.Builder.class, "build", JqMapper.class), builder));
                 });
@@ -2686,88 +2729,6 @@ public class JjqProcessor {
                 ? Const.ofNull(Class.class)
                 : Const.of(config.defaultSubtype());
         return bc.new_(KeyPolyConfig.class, List.of(list, def));
-    }
-
-    @BuildStep
-    void registerRestProviders(Capabilities capabilities,
-            CurateOutcomeBuildItem curateOutcome,
-            BuildProducer<AdditionalBeanBuildItem> additionalBeans,
-            BuildProducer<MessageBodyReaderBuildItem> additionalReaders,
-            BuildProducer<MessageBodyWriterBuildItem> additionalWriters,
-            BuildProducer<ParamConverterBuildItem> paramConverters,
-            BuildProducer<ExceptionMapperBuildItem> exceptionMappers) {
-        if (capabilities.isMissing(Capability.REST)) {
-            return;
-        }
-        // Providers from dependency jars are outside application scanning,
-        // so register them as beans explicitly (this is what carries the
-        // injected shared mapper to the serving instances); the serialiser
-        // entries below need explicit registration for the same reason.
-        additionalBeans.produce(AdditionalBeanBuildItem.builder()
-                .addBeanClasses(List.of(BODY_PROVIDER_CLASSES))
-                .setDefaultScope(SINGLETON)
-                .setUnremovable()
-                .build());
-        // Priority ordering in Quarkus REST mirrors Jakarta REST filters:
-        // ResourceReaderComparator sorts ASCENDING (lower wins), whereas
-        // ResourceWriterComparator sorts DESCENDING (higher wins). Placing
-        // jjq ahead of Priorities.USER (5000) lets @JqMapped types win over
-        // catch-all builtin JSON engines (JSON-B/Jackson) while keeping
-        // builtin=true so explicit user @Providers still take precedence.
-        additionalReaders.produce(new MessageBodyReaderBuildItem.Builder(
-                JjqServerMessageBodyReader.class.getName(), Object.class.getName())
-                .setMediaTypeStrings(List.of(JSON))
-                .setBuiltin(true)
-                .setPriority(Priorities.USER - 100)
-                .setRuntimeType(RuntimeType.SERVER)
-                .build());
-        additionalWriters.produce(new MessageBodyWriterBuildItem.Builder(
-                JjqServerMessageBodyWriter.class.getName(),
-                Object.class.getName())
-                .setMediaTypeStrings(List.of(JSON))
-                .setBuiltin(true)
-                .setPriority(Priorities.USER + 100)
-                .setRuntimeType(RuntimeType.SERVER)
-                .build());
-        additionalReaders.produce(new MessageBodyReaderBuildItem.Builder(
-                JjqValueServerMessageBodyReader.class.getName(), JqValue.class.getName())
-                .setMediaTypeStrings(List.of(JSON))
-                .setBuiltin(true)
-                .setPriority(Priorities.USER - 100)
-                .setRuntimeType(RuntimeType.SERVER)
-                .build());
-        additionalWriters.produce(new MessageBodyWriterBuildItem.Builder(
-                JjqValueServerMessageBodyWriter.class.getName(), JqValue.class.getName())
-                .setMediaTypeStrings(List.of(JSON))
-                .setBuiltin(true)
-                .setPriority(Priorities.USER + 100)
-                .setRuntimeType(RuntimeType.SERVER)
-                .build());
-        paramConverters.produce(new ParamConverterBuildItem(
-                JqValueParamConverterProvider.class.getName(), Priorities.USER, true));
-        // Scoped to JqBadRequestException only: request-driven rejections
-        // render as 400 here, everything else keeps container defaults.
-        exceptionMappers.produce(new ExceptionMapperBuildItem(
-                JqBadRequestExceptionMapper.class.getName(),
-                JqBadRequestException.class.getName(), Priorities.USER, true));
-        // Engine-free problem rendering (issue #176): only when http-problem
-        // is present and no JSON engine can serve it instead. The writer
-        // class is named, never loaded, so engine-backed applications are
-        // untouched.
-        if (problemWriterWanted(curateOutcome.getApplicationModel().getDependencies())) {
-            additionalBeans.produce(AdditionalBeanBuildItem.builder()
-                    .addBeanClasses(List.of(
-                            io.hyperfoil.tools.jjq.jakarta.JqProblemWriter.class.getName()))
-                    .setDefaultScope(SINGLETON)
-                    .setUnremovable()
-                    .build());
-            additionalWriters.produce(new MessageBodyWriterBuildItem.Builder(
-                    io.hyperfoil.tools.jjq.jakarta.JqProblemWriter.class.getName(), HTTP_PROBLEM_CLASS)
-                    .setMediaTypeStrings(List.of(PROBLEM_JSON))
-                    .setBuiltin(true)
-                    .setRuntimeType(RuntimeType.SERVER)
-                    .build());
-        }
     }
 
     /**
