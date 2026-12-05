@@ -253,9 +253,15 @@ public final class JjqEntityTypes {
             for (BindingSchema.Field field : usage.schema.fields()) {
                 reach(field.genericType(), true, probe, reached);
             }
+            if (usage.schema.anySetter() != null) {
+                reach(usage.schema.anySetter().valueType(), true, probe, reached);
+            }
         } else {
             for (BindingSchema.WriteProperty property : usage.schema.serializationFields()) {
                 reach(property.genericType(), false, probe, reached);
+            }
+            if (usage.schema.anyGetter() != null) {
+                reach(usage.schema.anyGetter().valueType(), false, probe, reached);
             }
         }
     }
