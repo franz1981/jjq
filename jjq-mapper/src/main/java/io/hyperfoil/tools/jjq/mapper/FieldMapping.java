@@ -200,6 +200,7 @@ final class FieldMapping {
         return TypeConverter.toJqValue(value, mapper);
     }
 
+    MethodHandle getter() { return getter; }
     boolean hasCustomConverter() { return customConverter != null; }
     boolean hasSetter() { return setter != null; }
     boolean skipSerialize() { return skipSerialize; }

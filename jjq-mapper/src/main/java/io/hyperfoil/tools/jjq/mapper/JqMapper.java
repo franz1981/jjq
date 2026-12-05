@@ -119,13 +119,42 @@ public final class JqMapper {
     private final ConcurrentHashMap<Class<?>, DirectReader<?>> directArrayReaders =
             new ConcurrentHashMap<>();
 
+    /** Direct byte writers by exact class; immutable after {@code build()}. */
+    private final java.util.Map<Class<?>, DirectWriter<?>> directWriters;
+    private final MappingProfile profile;
+
     private JqMapper(List<AnnotationBridge> bridges) {
-        this(bridges, false);
+        this(bridges, false, MappingProfile.JJQ, java.util.Map.of());
     }
 
-    private JqMapper(List<AnnotationBridge> bridges, boolean failOnUnknownProperties) {
+    private JqMapper(List<AnnotationBridge> bridges, boolean failOnUnknownProperties,
+                     MappingProfile profile, java.util.Map<Class<?>, DirectWriter<?>> directWriters) {
         this.bridges = bridges;
         this.failOnUnknownProperties = failOnUnknownProperties;
+        this.profile = profile;
+        this.directWriters = directWriters;
+    }
+
+    /**
+     * The binding semantics this mapper applies.
+     *
+     * @return the profile selected at build time ({@link MappingProfile#JJQ} by default)
+     */
+    public MappingProfile profile() {
+        return profile;
+    }
+
+    /**
+     * Look up the direct byte writer registered for an exact class.
+     *
+     * @param type the written class
+     * @param <T>  the written type
+     * @return the registered writer, or null when the class serializes
+     *         through its mapping
+     */
+    @SuppressWarnings("unchecked")
+    public <T> DirectWriter<T> directWriterFor(Class<T> type) {
+        return (DirectWriter<T>) directWriters.get(type);
     }
 
     /**
@@ -250,8 +279,40 @@ public final class JqMapper {
         private final java.util.Map<Class<?>, PolyConfig> polyFamilies = new java.util.LinkedHashMap<>();
         private final java.util.Map<Class<?>, KeyPolyConfig> keyFamilies = new java.util.LinkedHashMap<>();
         private boolean failOnUnknownProperties;
+        private MappingProfile profile = MappingProfile.JJQ;
+        private final java.util.Map<Class<?>, DirectWriter<?>> directWriters = new java.util.HashMap<>();
 
         private Builder() {}
+
+        /**
+         * Select the binding semantics of the built mapper.
+         *
+         * @param profile the profile ({@link MappingProfile#JJQ} by default)
+         * @return this builder for chaining
+         */
+        public Builder profile(MappingProfile profile) {
+            this.profile = java.util.Objects.requireNonNull(profile, "profile");
+            return this;
+        }
+
+        /**
+         * Register a direct byte writer for its exact {@link DirectWriter#type()}.
+         * The byte API ({@code toJsonBytes}, {@code appendJsonBytes} and the
+         * collection, map and array variants) then serializes instances of
+         * that class through the writer instead of the type's mapping.
+         *
+         * @param writer the writer
+         * @return this builder for chaining
+         * @throws JqMapperException when the class already has a writer
+         */
+        public Builder registerDirectWriter(DirectWriter<?> writer) {
+            java.util.Objects.requireNonNull(writer, "writer");
+            Class<?> type = java.util.Objects.requireNonNull(writer.type(), "writer.type()");
+            if (directWriters.putIfAbsent(type, writer) != null) {
+                throw new JqMapperException("Duplicate direct writer for " + type.getName());
+            }
+            return this;
+        }
 
         /**
          * Register a compile-time generated mapping.
@@ -398,8 +459,10 @@ public final class JqMapper {
          * @return a new thread-safe JqMapper
          */
         public JqMapper build() {
-            JqMapper mapper = new JqMapper(List.copyOf(bridges), failOnUnknownProperties);
+            JqMapper mapper = new JqMapper(List.copyOf(bridges), failOnUnknownProperties,
+                    profile, java.util.Map.copyOf(directWriters));
             for (var m : mappings) {
+                if (profile != MappingProfile.JJQ) break;
                 mapper.cache.put(m.type(),
                         new LastHit(m.type(), wrapId(wrapPoly(m, mapper.bridges), mapper.bridges)));
             }
@@ -1274,6 +1337,7 @@ public final class JqMapper {
         }
         Class<?> elementClass = null;
         Mapping<Object> mapping = null;
+        DirectWriter<Object> writer = null;
         if (collection instanceof java.util.List<?> list && collection instanceof java.util.RandomAccess) {
             for (int i = 0, n = list.size(); i < n; i++) {
                 if (i > 0) out.writeByte(',');
@@ -1298,10 +1362,13 @@ public final class JqMapper {
                 if (cls != elementClass) {
                     elementClass = cls;
                     // Scalars, enums, JDK values have no mapping: tree render.
-                    mapping = TypeConverter.routesThroughMapping(cls)
-                            ? (Mapping<Object>) getMapping(cls) : null;
+                    writer = (DirectWriter<Object>) directWriters.get(cls);
+                            mapping = writer == null && TypeConverter.routesThroughMapping(cls)
+                                    ? (Mapping<Object>) getMapping(cls) : null;
                 }
-                if (mapping != null) {
+                if (writer != null) {
+                    writer.write(element, out, this);
+                } else if (mapping != null) {
                     mapping.appendJsonBytes(element, out, this);
                 } else {
                     TypeConverter.toJqValue(element, this).appendToBytes(out);
@@ -1333,10 +1400,13 @@ public final class JqMapper {
                 }
                 if (cls != elementClass) {
                     elementClass = cls;
-                    mapping = TypeConverter.routesThroughMapping(cls)
-                            ? (Mapping<Object>) getMapping(cls) : null;
+                    writer = (DirectWriter<Object>) directWriters.get(cls);
+                            mapping = writer == null && TypeConverter.routesThroughMapping(cls)
+                                    ? (Mapping<Object>) getMapping(cls) : null;
                 }
-                if (mapping != null) {
+                if (writer != null) {
+                    writer.write(element, out, this);
+                } else if (mapping != null) {
                     mapping.appendJsonBytes(element, out, this);
                 } else {
                     TypeConverter.toJqValue(element, this).appendToBytes(out);
@@ -1379,6 +1449,7 @@ public final class JqMapper {
         boolean first = true;
         Class<?> valueClass = null;
         Mapping<Object> mapping = null;
+        DirectWriter<Object> writer = null;
         for (var entry : map.entrySet()) {
             if (!first) out.writeByte(',');
             first = false;
@@ -1404,10 +1475,13 @@ public final class JqMapper {
             }
             if (cls != valueClass) {
                 valueClass = cls;
-                mapping = TypeConverter.routesThroughMapping(cls)
-                        ? (Mapping<Object>) getMapping(cls) : null;
+                writer = (DirectWriter<Object>) directWriters.get(cls);
+                        mapping = writer == null && TypeConverter.routesThroughMapping(cls)
+                                ? (Mapping<Object>) getMapping(cls) : null;
             }
-            if (mapping != null) {
+            if (writer != null) {
+                writer.write(value, out, this);
+            } else if (mapping != null) {
                 mapping.appendJsonBytes(value, out, this);
             } else {
                 TypeConverter.toJqValue(value, this).appendToBytes(out);
@@ -1447,6 +1521,7 @@ public final class JqMapper {
         }
         Class<?> elementClass = null;
         Mapping<Object> mapping = null;
+        DirectWriter<Object> writer = null;
         for (int i = 0; i < array.length; i++) {
             Object element = array[i];
             if (i > 0) out.writeByte(',');
@@ -1471,10 +1546,13 @@ public final class JqMapper {
             }
             if (cls != elementClass) {
                 elementClass = cls;
-                mapping = TypeConverter.routesThroughMapping(cls)
-                        ? (Mapping<Object>) getMapping(cls) : null;
+                writer = (DirectWriter<Object>) directWriters.get(cls);
+                        mapping = writer == null && TypeConverter.routesThroughMapping(cls)
+                                ? (Mapping<Object>) getMapping(cls) : null;
             }
-            if (mapping != null) {
+            if (writer != null) {
+                writer.write(element, out, this);
+            } else if (mapping != null) {
                 mapping.appendJsonBytes(element, out, this);
             } else {
                 TypeConverter.toJqValue(element, this).appendToBytes(out);
@@ -1626,6 +1704,11 @@ public final class JqMapper {
     private void appendJsonBytesInner(Object value, BytOutput out) {
         if (value == null) { out.writeNull(); return; }
         Class<?> cls = value.getClass();
+        DirectWriter<Object> writer = (DirectWriter<Object>) directWriters.get(cls);
+        if (writer != null) {
+            writer.write(value, out, this);
+            return;
+        }
         // Arrays, scalars, enums and collections have no mappable structure:
         // render through the tree like any other unmapped value.
         if (cls.isArray() || !TypeConverter.routesThroughMapping(cls)) {
@@ -1704,7 +1787,8 @@ public final class JqMapper {
         // reflection path does — the wrapper registers after the delegate
         // returns, so generated POJOs support DAGs only. Records are immutable
         // (no true cycles possible), so they keep the generated fast path.
-        GeneratedMapping<T> generated = (idInfo != null && !type.isRecord()) ? null : loadGenerated(type);
+        GeneratedMapping<T> generated = (profile != MappingProfile.JJQ || (idInfo != null && !type.isRecord()))
+                ? null : loadGenerated(type);
         if (generated != null) {
             Mapping<T> mapping = serInfo == null ? generated
                     : new PolyGeneratedWrapper<>(generated, serInfo);
@@ -1714,8 +1798,8 @@ public final class JqMapper {
             return mapping;
         }
         // Fall back to reflection-based mapping
-        if (type.isRecord()) return ClassMapping.forRecord(type, bridges, serInfo);
-        return ClassMapping.forClass(type, bridges, serInfo);
+        if (type.isRecord()) return ClassMapping.forRecord(type, bridges, serInfo, profile);
+        return ClassMapping.forClass(type, bridges, serInfo, profile);
     }
 
     /**

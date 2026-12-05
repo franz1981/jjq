@@ -121,8 +121,35 @@ public final class BindingSchema {
         }
     }
 
+    /**
+     * One property a direct writer emits. Exactly one of {@code accessor}
+     * and {@code field} is non-null when the member the mapper reads could
+     * be resolved; both are null otherwise (the type is then not
+     * {@link #eligibleForDirectWriter()}).
+     *
+     * @param javaName     the Java field or record component name
+     * @param wireName     the effective JSON key
+     * @param javaType     the declared value type
+     * @param genericType  the declared generic value type
+     * @param kind         the resolved conversion kind of the value
+     * @param accessor     the method the mapper reads the value through, or null
+     * @param field        the field the mapper reads the value from, or null
+     * @param inclusion    when the property is written
+     * @param hasConverter true when a custom converter renders the value
+     * @param hasFormatter true when a custom format renders the value
+     * @param stringShaped true when numbers and booleans render quoted
+     */
+    public record WriteProperty(String javaName, String wireName, Class<?> javaType, Type genericType,
+                                TypeConverter.Kind kind, Method accessor, java.lang.reflect.Field field,
+                                JqInclude.Include inclusion, boolean hasConverter, boolean hasFormatter,
+                                boolean stringShaped) {
+    }
+
     private final Class<?> targetType;
     private final Type genericType;
+    private final MappingProfile profile;
+    private final List<WriteProperty> serializationFields;
+    private final List<String> directWriterIneligibilityReasons;
     private final List<String> bridgeClassNames;
     private final List<Field> fields;
     private final Set<String> required;
@@ -144,7 +171,12 @@ public final class BindingSchema {
                           List<Field> fields, Set<String> required, Set<String> knownKeys,
                           Construction construction, UnknownPolicy unknownPolicy,
                           List<String> ineligibilityReasons,
-                          java.util.Map<Class<?>, java.util.Map<String, String>> enumWireNames) {
+                          java.util.Map<Class<?>, java.util.Map<String, String>> enumWireNames,
+                          MappingProfile profile, List<WriteProperty> serializationFields,
+                          List<String> directWriterIneligibilityReasons) {
+        this.profile = profile;
+        this.serializationFields = List.copyOf(serializationFields);
+        this.directWriterIneligibilityReasons = List.copyOf(directWriterIneligibilityReasons);
         this.targetType = targetType;
         this.genericType = genericType;
         this.bridgeClassNames = List.copyOf(bridgeClassNames);
@@ -187,6 +219,25 @@ public final class BindingSchema {
 
     /** The bound Java type. */
     public Class<?> targetType() { return targetType; }
+
+    /** The mapper profile this schema was compiled under. */
+    public MappingProfile profile() { return profile; }
+
+    /**
+     * Properties written on serialization, in final output order under
+     * {@link #profile()}: ignored and write-excluded properties are absent.
+     * Independent of {@link #fields()}, which describes deserialization.
+     */
+    public List<WriteProperty> serializationFields() { return serializationFields; }
+
+    /**
+     * Whether a generated {@link DirectWriter} emitting exactly
+     * {@link #serializationFields()} writes the same bytes as the mapper.
+     */
+    public boolean eligibleForDirectWriter() { return directWriterIneligibilityReasons.isEmpty(); }
+
+    /** Why the type is not {@link #eligibleForDirectWriter()} (empty when it is). */
+    public List<String> directWriterIneligibilityReasons() { return directWriterIneligibilityReasons; }
 
     /** The generic type (equal to the target when non-generic). */
     public Type genericType() { return genericType; }
@@ -494,8 +545,8 @@ public final class BindingSchema {
         // configuration throws here, preserving existing failure behavior.
         PolySerInfo member = PolyMapping.resolvePolyMember(raw, mapper.bridges());
         ClassMapping<?> mapping = raw.isRecord()
-                ? ClassMapping.forRecord(raw, mapper.bridges(), member)
-                : ClassMapping.forClass(raw, mapper.bridges(), member);
+                ? ClassMapping.forRecord(raw, mapper.bridges(), member, mapper.profile())
+                : ClassMapping.forClass(raw, mapper.bridges(), member, mapper.profile());
 
         List<String> reasons = new ArrayList<>();
         if (member != null) {
@@ -685,8 +736,54 @@ public final class BindingSchema {
         UnknownPolicy unknown = mapping.hasAnySetter() ? UnknownPolicy.FORWARD_TO_ANY_SETTER
                 : mapper.isFailOnUnknownProperties() ? UnknownPolicy.FAIL_ON_UNKNOWN
                 : UnknownPolicy.IGNORE_UNKNOWN;
+        List<String> writerReasons = new ArrayList<>();
+        if (member != null) {
+            writerReasons.add("polymorphic member of family (discriminator '"
+                    + member.discriminator() + "')");
+        }
+        if (mapping.idInfo() != null) {
+            writerReasons.add("identity binding on property '" + mapping.idInfo().property() + "'");
+        }
+        if (mapping.hasAnyGetter()) {
+            writerReasons.add("any-getter appends dynamic properties");
+        }
+        if (Modifier.isPrivate(raw.getModifiers())) {
+            writerReasons.add("private class uses the reflective path");
+        }
+        List<WriteProperty> write = new ArrayList<>();
+        for (FieldMapping field : mapping.writeFields()) {
+            java.lang.reflect.Member read = readMember(raw, field);
+            write.add(new WriteProperty(field.name(), field.jsonName(), field.type(), field.genericType(),
+                    field.conversionKind(), read instanceof Method m ? m : null,
+                    read instanceof java.lang.reflect.Field f ? f : null, field.inclusion(),
+                    field.hasCustomConverter(), field.hasFormatter(), field.isStringShaped()));
+            if (field.hasCustomConverter()) {
+                writerReasons.add("field '" + field.jsonName() + "' uses a custom converter");
+            } else if (field.hasFormatter()) {
+                writerReasons.add("field '" + field.jsonName() + "' uses a custom format");
+            } else if (field.isStringShaped()) {
+                writerReasons.add("field '" + field.jsonName() + "' is string-shaped");
+            }
+            if (read == null || Modifier.isPrivate(read.getModifiers())
+                    || Modifier.isPrivate(read.getDeclaringClass().getModifiers())) {
+                writerReasons.add("field '" + field.jsonName() + "' has no package-visible accessor or field");
+            }
+        }
         return new BindingSchema(raw, type, bridges, fields, required, known,
-                construction, unknown, reasons, enumWires);
+                construction, unknown, reasons, enumWires, mapper.profile(), write, writerReasons);
+    }
+
+    /** The member behind the handle the mapper reads a property through, or null. */
+    private static java.lang.reflect.Member readMember(Class<?> raw, FieldMapping field) {
+        for (Class<?> c = raw; c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                var lookup = java.lang.invoke.MethodHandles.privateLookupIn(c, java.lang.invoke.MethodHandles.lookup());
+                return lookup.revealDirect(field.getter()).reflectAs(java.lang.reflect.Member.class, lookup);
+            } catch (IllegalAccessException | IllegalArgumentException | ClassCastException | SecurityException e) {
+                // not cracked from this class: try the declaring superclass
+            }
+        }
+        return null;
     }
 
     /**
@@ -761,6 +858,7 @@ public final class BindingSchema {
         UnknownPolicy unknown = mapper.isFailOnUnknownProperties()
                 ? UnknownPolicy.FAIL_ON_UNKNOWN : UnknownPolicy.IGNORE_UNKNOWN;
         return new BindingSchema(raw, type, bridges, List.of(), Set.of(), Set.of(),
-                Construction.UNSUPPORTED, unknown, List.of(reason), java.util.Map.of());
+                Construction.UNSUPPORTED, unknown, List.of(reason), java.util.Map.of(),
+                mapper.profile(), List.of(), List.of(reason));
     }
 }

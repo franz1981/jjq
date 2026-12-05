@@ -206,6 +206,18 @@ final class ClassMapping<T> implements Mapping<T> {
 
     /** Fields bound on deserialization, in binding order. */
     FieldMapping[] deserFields() { return deserFields.clone(); }
+
+    /** Properties written on serialization, in final output order. */
+    FieldMapping[] writeFields() {
+        List<FieldMapping> out = new ArrayList<>(fields.length);
+        for (FieldMapping field : fields) {
+            if (!field.isIgnored() && !field.skipSerialize()) out.add(field);
+        }
+        return out.toArray(new FieldMapping[0]);
+    }
+
+    /** True when an any-getter appends entries after the mapped properties. */
+    boolean hasAnyGetter() { return anyHandlers != null && anyHandlers.getter() != null; }
     /** Required wire names in declaration order (absent keys fail binding). */
 
     /** True when this mapping carries a reflection direct-read plan (#230). */
@@ -243,7 +255,14 @@ final class ClassMapping<T> implements Mapping<T> {
      * @throws JqMapperException if the class is not a record or introspection fails
      */
     @SuppressWarnings("unchecked")
-    static <T> ClassMapping<T> forRecord(Class<T> type, List<AnnotationBridge> bridges, PolySerInfo polySer) {        if (!type.isRecord()) {
+    static <T> ClassMapping<T> forRecord(Class<T> type, List<AnnotationBridge> bridges, PolySerInfo polySer) {
+        return forRecord(type, bridges, polySer, MappingProfile.JJQ);
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T> ClassMapping<T> forRecord(Class<T> type, List<AnnotationBridge> bridges, PolySerInfo polySer,
+                                         MappingProfile profile) {
+        if (!type.isRecord()) {
             throw new JqMapperException("Only record types are supported: " + type.getName());
         }
 
@@ -415,7 +434,7 @@ final class ClassMapping<T> implements Mapping<T> {
         // Serialization order: explicit wires first (unknown names fail
         // fast), tail by declaration or alphabetically. Name-based binding
         // (including positional index maps below) derives from this order.
-        fields = orderFields(type, fields, bridges);
+        fields = orderFields(type, fields, bridges, profile);
         FieldMapping[] deser = (creator != null && !creator.delegating()) ? creator.params() : fields;
         MethodHandle useSpread = (creator != null && !creator.delegating()) ? creator.spreader() : spread;
         if (creator != null && !creator.delegating()) {
@@ -517,6 +536,12 @@ final class ClassMapping<T> implements Mapping<T> {
      */
     @SuppressWarnings("unchecked")
     static <T> ClassMapping<T> forClass(Class<T> type, List<AnnotationBridge> bridges, PolySerInfo polySer) {
+        return forClass(type, bridges, polySer, MappingProfile.JJQ);
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T> ClassMapping<T> forClass(Class<T> type, List<AnnotationBridge> bridges, PolySerInfo polySer,
+                                        MappingProfile profile) {
         Map<Class<?>, MethodHandles.Lookup> lookups = new HashMap<>();
         java.util.function.Function<Class<?>, MethodHandles.Lookup> lookupFor = c ->
                 lookups.computeIfAbsent(c, k -> {
@@ -743,7 +768,7 @@ final class ClassMapping<T> implements Mapping<T> {
 
         FieldMapping[] fields = fieldMappings.toArray(new FieldMapping[0]);
         // Serialization order (same rule as records; binding stays name-based).
-        fields = orderFields(type, fields, bridges);
+        fields = orderFields(type, fields, bridges, profile);
 
         // Builder binding takes over construction when configured (native
         // @JqBuilder or bridge pair); at most one construction strategy with
@@ -1650,7 +1675,7 @@ final class ClassMapping<T> implements Mapping<T> {
      * order is configured. Deserialization is unaffected (name-based).
      */
     private static FieldMapping[] orderFields(Class<?> type, FieldMapping[] fields,
-                                              List<AnnotationBridge> bridges) {
+                                              List<AnnotationBridge> bridges, MappingProfile profile) {
         JqOrder.Spec spec = null;
         JqOrder nativeAnn = type.getAnnotation(JqOrder.class);
         if (nativeAnn != null) {
@@ -1665,7 +1690,7 @@ final class ClassMapping<T> implements Mapping<T> {
         Set<String> known = new HashSet<>();
         for (FieldMapping field : fields) known.add(field.jsonName());
         for (String name : spec.explicit()) {
-            if (!known.contains(name)) {
+            if (!known.contains(name) && profile != MappingProfile.QUARKUS_JACKSON_3) {
                 throw new JqMapperException("@JqOrder on " + type.getName()
                         + ": unknown wire name '" + name + "'");
             }
