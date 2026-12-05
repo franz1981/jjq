@@ -38,6 +38,18 @@ class ReplacementReaderGenerationTest {
         }
     }
 
+    public record Refusing(int x) {
+        static int constructions;
+
+        public Refusing {
+            constructions++;
+            throw new IllegalArgumentException("refused");
+        }
+    }
+
+    public record Holder(Refusing inner) {
+    }
+
     private final JqMapper jackson = JqMapper.builder().profile(MappingProfile.QUARKUS_JACKSON_3).build();
 
     private Map<String, byte[]> generate(Class<?> type) {
@@ -77,6 +89,24 @@ class ReplacementReaderGenerationTest {
                 () -> mapper.fromJsonStrict(utf8("{\"x\":1}"), Rejecting.class));
         assertInstanceOf(IllegalStateException.class, failure.getCause());
         assertEquals(1, Rejecting.constructions);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void nestedConstructorRefusingItsArgumentsRunsOnce() throws Throwable {
+        Map<String, byte[]> classes = generate(Refusing.class);
+        JjqProcessor.generateDirectReader(classes::put, Holder.class, jackson.bindingSchemaFor(Holder.class));
+        DirectReader<Object> holder = null;
+        for (byte[] bytes : classes.values()) {
+            holder = (DirectReader<Object>) DirectReaderGenerationTest.MethodhandlesLookupHolder.lookup()
+                    .defineClass(bytes).getDeclaredConstructor().newInstance();
+        }
+        JqMapper mapper = JqMapper.builder().profile(MappingProfile.QUARKUS_JACKSON_3)
+                .registerDirectReader(holder).build();
+        Refusing.constructions = 0;
+        assertThrows(JqMapperException.class,
+                () -> mapper.fromJsonStrict(utf8("{\"inner\":{\"x\":1}}"), Holder.class));
+        assertEquals(1, Refusing.constructions);
     }
 
     @Test

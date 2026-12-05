@@ -158,6 +158,10 @@ public class JjqProcessor {
     private static final MethodDesc M_DR_OFFSET_DATE_TIME = MethodDesc.of(DirectReader.class, "readOffsetDateTime", java.time.OffsetDateTime.class, JqValues.JqCursor.class);
     private static final MethodDesc M_DR_ZONED_DATE_TIME = MethodDesc.of(DirectReader.class, "readZonedDateTime", java.time.ZonedDateTime.class, JqValues.JqCursor.class);
     private static final MethodDesc M_DR_DURATION = MethodDesc.of(DirectReader.class, "readDuration", java.time.Duration.class, JqValues.JqCursor.class);
+    private static final MethodDesc M_CONSTRUCTION_FAILURE = io.quarkus.gizmo2.desc.InterfaceMethodDesc.of(
+            ClassDesc.of(DirectReader.class.getName()), "constructionFailure",
+            MethodTypeDesc.of(ClassDesc.of(JqMapperException.class.getName()),
+                    ClassDesc.of(Class.class.getName()), ClassDesc.of(Throwable.class.getName())));
     private static final MethodDesc M_STRICT_SLICE = MethodDesc.of(JqValues.class, "strictCursor",
             JqValues.JqCursor.class, byte[].class, int.class, int.class);
     private static final MethodDesc M_DR_INT_ARRAY = MethodDesc.of(DirectReader.class, "readIntArray", int[].class, JqValues.JqCursor.class, boolean.class);
@@ -1417,9 +1421,8 @@ public class JjqProcessor {
                                             ConstructorDesc.of(type, ctorTypes), args));
                                 }
                             });
-                            tc.catch_(Throwable.class, "failure", (cb, failure) -> cb.throw_(cb.new_(
-                                    ConstructorDesc.of(JqMapperException.class, String.class, Throwable.class),
-                                    Const.of("Failed to construct " + type.getName()), failure)));
+                            tc.catch_(Throwable.class, "failure", (cb, failure) -> cb.throw_(
+                                    cb.invokeStatic(M_CONSTRUCTION_FAILURE, Const.of(type), failure)));
                         });
                     };
             // The whole-array entry and the slice entry (a region of a
