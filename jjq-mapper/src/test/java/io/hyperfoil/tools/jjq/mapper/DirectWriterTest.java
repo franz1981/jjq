@@ -71,4 +71,20 @@ class DirectWriterTest {
                 .registerDirectWriter(new ElementWriter())
                 .registerDirectWriter(new ElementWriter()));
     }
+
+    public record Failing(String name) {
+        public String name() {
+            throw new IllegalStateException("accessor");
+        }
+    }
+
+    @Test
+    void failedSerializationReturnsItsBufferToThePool() {
+        var before = io.hyperfoil.tools.jjq.value.JqValues.acquireByteBuffer();
+        io.hyperfoil.tools.jjq.value.JqValues.discardByteBuffer(before);
+        assertThrows(RuntimeException.class, () -> JqMapper.create().toJsonBytes(new Failing("x")));
+        var after = io.hyperfoil.tools.jjq.value.JqValues.acquireByteBuffer();
+        io.hyperfoil.tools.jjq.value.JqValues.discardByteBuffer(after);
+        assertSame(before, after);
+    }
 }

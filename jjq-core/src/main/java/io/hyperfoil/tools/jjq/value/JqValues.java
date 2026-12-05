@@ -662,14 +662,17 @@ public final class JqValues {
     }
 
     /**
-     * Return the thread-local byte buffer for JSON serialization.
-     * The caller must hand the buffer to {@link #releaseByteBuffer(BytOutput)}
-     * or {@link #writeByteBuffer(BytOutput, java.io.OutputStream)} after use.
+     * Take a pooled byte buffer for JSON serialization. The buffer belongs
+     * to the caller alone until it is handed, exactly once, to
+     * {@link #releaseByteBuffer(BytOutput)},
+     * {@link #writeByteBuffer(BytOutput, java.io.OutputStream)} or
+     * {@link #discardByteBuffer(BytOutput)}: a nested acquisition on the
+     * same thread gets a different buffer.
      *
      * @return a reset BytOutput ready for use
      */
     public static BytOutput acquireByteBuffer() {
-        BytOutput out = BYTE_SERIALIZER_BUFFER.acquire();
+        BytOutput out = BYTE_SERIALIZER_BUFFER.acquireExclusive();
         out.reset();
         return out;
     }
@@ -732,13 +735,17 @@ public final class JqValues {
      */
     public static byte[] releaseByteBuffer(BytOutput out) {
         byte[] result = java.util.Arrays.copyOf(out.buf, out.pos);
-        BYTE_SERIALIZER_BUFFER.release(out);
+        BYTE_SERIALIZER_BUFFER.releaseExclusive(out);
         return result;
     }
 
     /**
      * Write the contents of a byte buffer to an OutputStream without copying,
      * then return the buffer to the pool (applying the retention cap).
+     *
+     * <p>This call takes ownership of {@code out} and releases it whether
+     * the write succeeds or throws: the caller must not release, discard
+     * or touch the buffer afterwards.</p>
      *
      * @param out the buffer previously obtained from {@link #acquireByteBuffer()}
      * @param os the target stream
@@ -748,7 +755,7 @@ public final class JqValues {
         try {
             os.write(out.buf, 0, out.pos);
         } finally {
-            BYTE_SERIALIZER_BUFFER.release(out);
+            BYTE_SERIALIZER_BUFFER.releaseExclusive(out);
         }
     }
 
@@ -759,7 +766,7 @@ public final class JqValues {
      * @param out the buffer previously obtained from {@link #acquireByteBuffer()}
      */
     public static void discardByteBuffer(BytOutput out) {
-        BYTE_SERIALIZER_BUFFER.release(out);
+        BYTE_SERIALIZER_BUFFER.releaseExclusive(out);
     }
 
     /**
@@ -868,13 +875,13 @@ public final class JqValues {
             return out.toByteArray(); // estimate was off — trim
         }
         // Unknown size — use pooled buffer with defensive copy
-        BytOutput out = BYTE_SERIALIZER_BUFFER.acquire();
+        BytOutput out = BYTE_SERIALIZER_BUFFER.acquireExclusive();
         try {
             out.reset();
             value.appendToBytes(out);
             return java.util.Arrays.copyOf(out.buf, out.pos);
         } finally {
-            BYTE_SERIALIZER_BUFFER.release(out);
+            BYTE_SERIALIZER_BUFFER.releaseExclusive(out);
         }
     }
 
