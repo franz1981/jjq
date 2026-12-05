@@ -1,7 +1,9 @@
 package io.hyperfoil.tools.jjq.quarkus.rest.runtime;
 
-import io.hyperfoil.tools.jjq.jakarta.JqMappedMessageBodyReader;
+import io.hyperfoil.tools.jjq.jakarta.JqBadRequestException;
+import io.hyperfoil.tools.jjq.jakarta.JqBodyScratch;
 import io.hyperfoil.tools.jjq.mapper.JqMapper;
+import io.hyperfoil.tools.jjq.mapper.JqMapperException;
 import io.hyperfoil.tools.jjq.quarkus.runtime.JjqRestEntities;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -45,17 +47,34 @@ public class JjqJsonServerMessageBodyReader implements ServerMessageBodyReader<O
     @Override
     public Object readFrom(Class<Object> type, Type genericType, MediaType mediaType, ServerRequestContext context)
             throws IOException {
-        return decode(type, genericType, JjqVertxBuffers.readBodyBytes(context));
+        JqBodyScratch scratch = JqBodyScratch.acquire();
+        try {
+            int length = JjqVertxBuffers.readBody(context, scratch);
+            return decode(type, genericType, scratch.bytes(), length);
+        } finally {
+            scratch.release();
+        }
     }
 
     @Override
     public Object readFrom(Class<Object> type, Type genericType, Annotation[] annotations, MediaType mediaType,
             MultivaluedMap<String, String> httpHeaders, InputStream entityStream) throws IOException {
-        return decode(type, genericType, JqMappedMessageBodyReader.readAllBytes(entityStream));
+        JqBodyScratch scratch = JqBodyScratch.acquire();
+        try {
+            int length = scratch.read(entityStream);
+            return decode(type, genericType, scratch.bytes(), length);
+        } finally {
+            scratch.release();
+        }
     }
 
-    private Object decode(Class<?> type, Type genericType, byte[] json) {
-        return JqMappedMessageBodyReader.decodeBytes(mapper, type, genericType != null ? genericType : type,
-                JqMappedMessageBodyReader.MODE_COLLECTION, json);
+    private Object decode(Class<?> type, Type genericType, byte[] json, int length) {
+        try {
+            return JjqRestEntities.read(mapper, type, genericType, json, 0, length);
+        } catch (IllegalArgumentException e) {
+            throw JqBadRequestException.of("Invalid JSON request body", e);
+        } catch (JqMapperException e) {
+            throw JqBadRequestException.of("Cannot bind JSON request body", e);
+        }
     }
 }

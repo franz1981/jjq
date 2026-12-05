@@ -1,16 +1,22 @@
 package io.hyperfoil.tools.jjq.quarkus.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.jboss.resteasy.reactive.common.util.EmptyInputStream;
 import org.junit.jupiter.api.Test;
 
 import io.hyperfoil.tools.jjq.mapper.JqMapper;
+import io.hyperfoil.tools.jjq.quarkus.runtime.JjqJsonClientMessageBodyReader;
 import io.hyperfoil.tools.jjq.quarkus.runtime.JjqJsonClientMessageBodyWriter;
 import io.hyperfoil.tools.jjq.value.BytOutput;
 import io.hyperfoil.tools.jjq.value.JqValues;
@@ -45,5 +51,26 @@ class JjqClientProviderTest {
         if (failure.get() != null) {
             throw new AssertionError(failure.get());
         }
+    }
+
+    @Test
+    void responseWithoutEntityIsNull() throws IOException {
+        assertNull(new JjqJsonClientMessageBodyReader(mapper).readFrom(Object.class, Element.class, null,
+                MediaType.APPLICATION_JSON_TYPE, null, new EmptyInputStream()));
+    }
+
+    @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void entityDoesNotShareTheNextResponsesInput() throws IOException {
+        JjqJsonClientMessageBodyReader reader = new JjqJsonClientMessageBodyReader(mapper);
+        Map<String, Object> first = (Map) reader.readFrom(Object.class, Map.class, null,
+                MediaType.APPLICATION_JSON_TYPE, null, stream("{\"key\":\"first\",\"n\":[1,2]}"));
+        reader.readFrom(Object.class, Map.class, null, MediaType.APPLICATION_JSON_TYPE, null,
+                stream("{\"yek\":\"other\",\"m\":[3,4]}"));
+        assertEquals("{key=first, n=[1, 2]}", first.toString());
+    }
+
+    private static ByteArrayInputStream stream(String json) {
+        return new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8));
     }
 }

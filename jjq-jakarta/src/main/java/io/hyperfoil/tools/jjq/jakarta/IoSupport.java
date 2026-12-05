@@ -55,4 +55,29 @@ final class IoSupport {
             n += r;
         }
     }
+
+    /**
+     * {@link #readAll} into a borrowed scratch: the same sizing from
+     * {@code available()} and end-of-stream probe, without an array per
+     * body and without the exact-length trim.
+     *
+     * @return the number of bytes read into {@code scratch.bytes()}
+     */
+    static int readInto(JqBodyScratch scratch, InputStream in) throws IOException {
+        int hint = in.available();
+        byte[] buf = scratch.ensure(hint > 0 ? Math.min(hint, MAX_TRUSTED_HINT) : 64);
+        int n = 0;
+        while (true) {
+            if (n == buf.length) {
+                int next = in.read();
+                if (next < 0) return n;
+                buf = scratch.grow(n);
+                buf[n++] = (byte) next;
+                continue;
+            }
+            int r = in.read(buf, n, buf.length - n);
+            if (r < 0) return n;
+            n += r;
+        }
+    }
 }

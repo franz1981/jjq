@@ -1,5 +1,6 @@
 package io.hyperfoil.tools.jjq.quarkus.rest.runtime;
 
+import io.hyperfoil.tools.jjq.jakarta.JqBodyScratch;
 import io.hyperfoil.tools.jjq.jakarta.JqMappedMessageBodyReader;
 import io.hyperfoil.tools.jjq.value.BytOutput;
 import io.hyperfoil.tools.jjq.value.JqValues;
@@ -96,5 +97,26 @@ final class JjqVertxBuffers {
             }
         }
         return JqMappedMessageBodyReader.readAllBytes(context.getInputStream());
+    }
+
+    /**
+     * {@link #readBodyBytes} into a borrowed scratch.
+     *
+     * @return the number of bytes read into the scratch's array
+     */
+    static int readBody(ServerRequestContext context, JqBodyScratch scratch) throws IOException {
+        if (context instanceof VertxResteasyReactiveRequestContext vertxCtx
+                && !vertxCtx.hasInputStream()) {
+            RequestBody body = vertxCtx.getContext().body();
+            if (body != null) {
+                Buffer buf = body.buffer();
+                if (buf != null) {
+                    int length = buf.length();
+                    buf.getBytes(0, length, scratch.ensure(length), 0);
+                    return length;
+                }
+            }
+        }
+        return scratch.read(context.getInputStream());
     }
 }

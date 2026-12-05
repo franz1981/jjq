@@ -104,6 +104,14 @@ class JjqRestReplacementTest {
     }
 
     @Test
+    void bodyLargerThanThePooledInputIsBoundWhole() {
+        String name = "n".repeat(5000);
+        given().contentType("application/vnd.jjq+json").body("{\"name\":\"" + name + "\",\"number\":1,\"group\":1}")
+                .when().post("/replacement/vendor?group=2")
+                .then().statusCode(200).body("name", equalTo(name));
+    }
+
+    @Test
     void constructorFailureIsABadRequest() {
         given().contentType(ContentType.JSON).body("{\"x\":1}")
                 .when().post("/replacement/rejecting")

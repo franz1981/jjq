@@ -35,8 +35,10 @@ public final class JjqRestEntities {
                 || mediaType.isWildcardSubtype() && (mediaType.isWildcardType() || application);
     }
 
-    public static Object read(JqMapper mapper, Class<?> type, Type genericType, byte[] json) {
-        return mapper.fromJsonStrict(json, genericType != null ? genericType : type);
+    /** Binds a region of a borrowed array; the result does not reference it. */
+    public static Object read(JqMapper mapper, Class<?> type, Type genericType, byte[] json, int offset,
+            int length) {
+        return mapper.fromJsonStrict(json, offset, length, genericType != null ? genericType : type);
     }
 
     public static void write(JqMapper mapper, Object value, BytOutput out) {
