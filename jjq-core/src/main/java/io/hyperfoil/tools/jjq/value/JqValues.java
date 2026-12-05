@@ -2541,12 +2541,20 @@ public final class JqValues {
         /**
          * Decode an arbitrary JSON object key string (used by {@code Map<String, T>}
          * direct readers) and arm the comma requirement for the next entry.
+         * Keys come from the tree parser's interner, so a repeated key is
+         * the same {@code String} across documents.
          *
          * @return the decoded key string, or null to fall back
          */
         public String readObjectKey() {
             commaRequired = true;
-            return readString();
+            JsonByteReader r = this.r;
+            if (r.pos >= r.end || (r.data[r.pos] & 0xFF) != '"') return null;
+            String key = parseAndInternKeyBytes(r);
+            // Same overrun rule as readString: a key without its closing
+            // quote falls back for the shared "Unterminated string".
+            if (r.pos > r.end) return null;
+            return key;
         }
 
         /**
