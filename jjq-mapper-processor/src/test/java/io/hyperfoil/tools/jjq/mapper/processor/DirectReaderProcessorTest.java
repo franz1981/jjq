@@ -82,6 +82,28 @@ class DirectReaderProcessorTest {
     }
 
     @Test
+    void generatedMappingsAreNotUsedUnderTheJacksonProfile() throws Exception {
+        String src = """
+                package drprofile;
+                import io.hyperfoil.tools.jjq.mapper.JqMapped;
+                @JqMapped
+                public record Point(String name, int x) {}
+                """;
+        try (URLClassLoader loader = compile(new String[]{"drprofile.Point"}, new String[]{src})) {
+            Class<?> point = Class.forName("drprofile.Point", true, loader);
+            byte[] nullPrimitive = utf8("{\"name\":\"p\",\"x\":null}");
+            assertEquals("Point[name=p, x=0]", JqMapper.create().fromJsonStrict(nullPrimitive, point).toString());
+            JqMapper implicit = JqMapper.builder()
+                    .profile(io.hyperfoil.tools.jjq.mapper.MappingProfile.QUARKUS_JACKSON_3).build();
+            assertThrows(JqMapperException.class, () -> implicit.fromJsonStrict(nullPrimitive, point));
+            JqMapper registered = JqMapper.builder()
+                    .profile(io.hyperfoil.tools.jjq.mapper.MappingProfile.QUARKUS_JACKSON_3)
+                    .register(loadMapping(loader, "drprofile.Point")).build();
+            assertThrows(JqMapperException.class, () -> registered.fromJsonStrict(nullPrimitive, point));
+        }
+    }
+
+    @Test
     void generatedReaderDecodesARegionOfALargerArray() throws Exception {
         String src = """
                 package drslice;

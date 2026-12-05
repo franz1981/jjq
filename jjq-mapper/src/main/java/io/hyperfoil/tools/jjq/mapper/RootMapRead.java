@@ -106,7 +106,8 @@ final class RootMapRead {
      *         bind the whole document through the tree instead
      */
     Object read(byte[] json, int offset, int length, JqMapper mapper) {
-        ParseOptions options = ParseOptions.defaults();
+        ParseOptions options = mapper.parseOptions();
+        boolean keepLast = options.duplicatePolicy() == ParseOptions.DuplicatePolicy.KEEP_LAST;
         JqValues.JqCursor c = JqValues.strictCursor(json, offset, length, options);
         if (!c.beginDocument()) return null;
         if (!c.beginObject()) throw FALLBACK;
@@ -115,7 +116,7 @@ final class RootMapRead {
         try {
             while (c.nextField()) {
                 String key = c.readObjectKey();
-                if (key == null || !c.expectColon() || map.containsKey(key)) throw FALLBACK;
+                if (key == null || !c.expectColon() || (!keepLast && map.containsKey(key))) throw FALLBACK;
                 Object value;
                 try {
                     c.mark();

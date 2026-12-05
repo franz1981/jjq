@@ -115,6 +115,7 @@ class RootMapReadTest {
             "{\"He\":null,\"He\":[2]}",
             "{\"H\":[1],\"He\":[2,\"x\"]}",
             "[1]",
+            "{\"He\":[2]} {}",
     })
     void intArrayMapBindsOrFailsLikeTheTreePath(String json) {
         Object expected;

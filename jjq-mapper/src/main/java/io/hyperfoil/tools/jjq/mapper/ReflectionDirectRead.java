@@ -94,6 +94,8 @@ final class ReflectionDirectRead {
     private final MethodHandle spreader;
     /** POJO no-arg constructor (null on the record path). */
     private final MethodHandle noArgConstructor;
+    /** Bits of the slots bound to primitive targets. */
+    private final long primitiveSlots;
     /** Property creator behind the spreader (null for canonical construction). */
     private final CreatorSpec creator;
 
@@ -102,6 +104,11 @@ final class ReflectionDirectRead {
                                  MethodHandle spreader, MethodHandle noArgConstructor,
                                  CreatorSpec creator) {
         this.creator = creator;
+        long primitives = 0L;
+        for (int i = 0; i < slots.length; i++) {
+            if (slots[i].raw.isPrimitive()) primitives |= 1L << i;
+        }
+        this.primitiveSlots = primitives;
         this.type = type;
         this.slots = slots;
         this.keys = keys;
@@ -281,6 +288,11 @@ final class ReflectionDirectRead {
         return slot.element == null || runsNoUserCode(slot.element, mapper);
     }
 
+    /** Under the Jackson profile the tree path owns null and absent primitives (it fails them). */
+    private static boolean failsOnNullPrimitive(JqMapper mapper) {
+        return mapper != null && mapper.profile() == MappingProfile.QUARKUS_JACKSON_3;
+    }
+
     /** True when user code runs only in the final construction of {@link #readObjectAt}. */
     boolean bindsAtEnd(JqMapper mapper) {
         for (Slot slot : slots) {
@@ -334,6 +346,7 @@ final class ReflectionDirectRead {
             }
         }
         if (checkEnd && !c.endInput()) throw FALLBACK;
+        if (spreader != null && (primitiveSlots & ~seen) != 0L && failsOnNullPrimitive(mapper)) throw FALLBACK;
         if (requiredSlots != null) {
             for (int slotIndex : requiredSlots) {
                 if ((seen & (1L << slotIndex)) == 0L) {
@@ -370,7 +383,7 @@ final class ReflectionDirectRead {
     private static Object decodeValue(JqValues.JqCursor c, Slot s, JqMapper mapper, int depth) {
         JqValues.JqCursor.ValueKind pk = c.peekValue();
         if (pk == JqValues.JqCursor.ValueKind.NULL) {
-            if (!c.readNull()) throw FALLBACK;
+            if (!c.readNull() || (s.raw.isPrimitive() && failsOnNullPrimitive(mapper))) throw FALLBACK;
             return s.nullDefault;
         }
         switch (s.kind) {
@@ -469,14 +482,14 @@ final class ReflectionDirectRead {
                 // Primitive components take the zero-boxing generated readers
                 // (#227); object components decode then reflectively fill.
                 Class<?> component = s.raw.getComponentType();
-                if (component == int.class) return DirectReader.readIntArray(c);
-                if (component == long.class) return DirectReader.readLongArray(c);
-                if (component == double.class) return DirectReader.readDoubleArray(c);
-                if (component == float.class) return DirectReader.readFloatArray(c);
-                if (component == boolean.class) return DirectReader.readBooleanArray(c);
-                if (component == short.class) return DirectReader.readShortArray(c);
-                if (component == byte.class) return DirectReader.readByteArray(c);
-                if (component == char.class) return DirectReader.readCharArray(c);
+                if (component == int.class) return DirectReader.readIntArray(c, failsOnNullPrimitive(mapper));
+                if (component == long.class) return DirectReader.readLongArray(c, failsOnNullPrimitive(mapper));
+                if (component == double.class) return DirectReader.readDoubleArray(c, failsOnNullPrimitive(mapper));
+                if (component == float.class) return DirectReader.readFloatArray(c, failsOnNullPrimitive(mapper));
+                if (component == boolean.class) return DirectReader.readBooleanArray(c, failsOnNullPrimitive(mapper));
+                if (component == short.class) return DirectReader.readShortArray(c, failsOnNullPrimitive(mapper));
+                if (component == byte.class) return DirectReader.readByteArray(c, failsOnNullPrimitive(mapper));
+                if (component == char.class) return DirectReader.readCharArray(c, failsOnNullPrimitive(mapper));
                 if (!c.beginArray()) throw FALLBACK;
                 List<Object> elements = new ArrayList<>();
                 while (c.nextElement()) {

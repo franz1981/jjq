@@ -196,6 +196,10 @@ public final class TypeConverter {
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static Object convert(JqValue value, Kind kind, Class<?> targetType, Type genericType, JqMapper mapper) {
+        boolean jackson = mapper != null && mapper.profile() == MappingProfile.QUARKUS_JACKSON_3;
+        if (jackson && targetType.isPrimitive() && isNull(value)) {
+            throw new JqMapperException("Cannot map null into primitive " + targetType.getName());
+        }
         return switch (kind) {
             case OPTIONAL -> {
                 if (value == null || value instanceof JqNull) yield Optional.empty();
@@ -214,11 +218,11 @@ public final class TypeConverter {
             }
             case INT -> {
                 if (isNull(value) && !isPrimitive(targetType)) yield null;
-                yield coerceInt(value);
+                yield coerceInt(value, jackson);
             }
             case LONG -> {
                 if (isNull(value) && !isPrimitive(targetType)) yield null;
-                yield coerceLong(value, "long");
+                yield coerceLong(value, "long", jackson);
             }
             case DOUBLE -> {
                 if (isNull(value) && !isPrimitive(targetType)) yield null;
@@ -234,11 +238,11 @@ public final class TypeConverter {
             }
             case SHORT -> {
                 if (isNull(value) && !isPrimitive(targetType)) yield null;
-                yield coerceShort(value);
+                yield coerceShort(value, jackson);
             }
             case BYTE -> {
                 if (isNull(value) && !isPrimitive(targetType)) yield null;
-                yield coerceByte(value);
+                yield coerceByte(value, jackson);
             }
             case CHAR -> {
                 if (isNull(value) && !isPrimitive(targetType)) yield null;
@@ -760,6 +764,15 @@ public final class TypeConverter {
      *         out-of-range values, and non-numeric strings
      */
     static long coerceLong(JqValue value, String target) {
+        return coerceLong(value, target, false);
+    }
+
+    /**
+     * {@link #coerceLong(JqValue, String)}, optionally truncating numbers
+     * with a fraction toward zero (Jackson's {@code ACCEPT_FLOAT_AS_INT})
+     * instead of rejecting them.
+     */
+    static long coerceLong(JqValue value, String target, boolean truncate) {
         if (value == null || value instanceof JqNull) return 0L;
         if (value.isContainer()) throw mismatch(JqValue.Type.NUMBER, target, value);
         if (value instanceof JqNumber n) {
@@ -771,7 +784,9 @@ public final class TypeConverter {
             // silently yielding 0 would be a wrong value, so they mismatch.
             if (n.isNaN() || n.isInfinite()) throw mismatch(JqValue.Type.NUMBER, target, value);
             try {
-                return n.decimalValue().longValueExact();
+                java.math.BigDecimal decimal = n.decimalValue();
+                if (truncate) decimal = decimal.setScale(0, java.math.RoundingMode.DOWN);
+                return decimal.longValueExact();
             } catch (ArithmeticException e) {
                 throw mismatch(JqValue.Type.NUMBER, target, value);
             }
@@ -797,7 +812,11 @@ public final class TypeConverter {
      * @throws ShapeMismatchException on lossy conversions
      */
     static int coerceInt(JqValue value) {
-        long v = coerceLong(value, "int");
+        return coerceInt(value, false);
+    }
+
+    static int coerceInt(JqValue value, boolean truncate) {
+        long v = coerceLong(value, "int", truncate);
         if ((int) v != v) throw mismatch(JqValue.Type.NUMBER, "int", value);
         return (int) v;
     }
@@ -810,7 +829,11 @@ public final class TypeConverter {
      * @throws ShapeMismatchException on lossy conversions
      */
     static short coerceShort(JqValue value) {
-        long v = coerceLong(value, "short");
+        return coerceShort(value, false);
+    }
+
+    static short coerceShort(JqValue value, boolean truncate) {
+        long v = coerceLong(value, "short", truncate);
         if ((short) v != v) throw mismatch(JqValue.Type.NUMBER, "short", value);
         return (short) v;
     }
@@ -823,7 +846,11 @@ public final class TypeConverter {
      * @throws ShapeMismatchException on lossy conversions
      */
     static byte coerceByte(JqValue value) {
-        long v = coerceLong(value, "byte");
+        return coerceByte(value, false);
+    }
+
+    static byte coerceByte(JqValue value, boolean truncate) {
+        long v = coerceLong(value, "byte", truncate);
         if ((byte) v != v) throw mismatch(JqValue.Type.NUMBER, "byte", value);
         return (byte) v;
     }

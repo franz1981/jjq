@@ -531,6 +531,11 @@ public interface DirectReader<T> {
     }
 
     static int[] readIntArray(JqValues.JqCursor cursor) {
+        return readIntArray(cursor, false);
+    }
+
+    /** {@link #readIntArray(JqValues.JqCursor)}; with {@code rejectNull}, a null element falls back instead of binding the default. */
+    static int[] readIntArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new int[0];
         int[] buf = new int[8];
@@ -539,7 +544,7 @@ public interface DirectReader<T> {
             if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
             var pk = cursor.peekValue();
             if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (!cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
                 buf[size++] = 0;
             } else if (pk == JqValues.JqCursor.ValueKind.NUMBER && cursor.readInt()) {
                 buf[size++] = cursor.intValue();
@@ -551,6 +556,11 @@ public interface DirectReader<T> {
     }
 
     static long[] readLongArray(JqValues.JqCursor cursor) {
+        return readLongArray(cursor, false);
+    }
+
+    /** {@link #readLongArray(JqValues.JqCursor)}; with {@code rejectNull}, a null element falls back instead of binding the default. */
+    static long[] readLongArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new long[0];
         long[] buf = new long[8];
@@ -559,7 +569,7 @@ public interface DirectReader<T> {
             if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
             var pk = cursor.peekValue();
             if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (!cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
                 buf[size++] = 0L;
             } else if (pk == JqValues.JqCursor.ValueKind.NUMBER && cursor.readLong()) {
                 buf[size++] = cursor.longValue();
@@ -571,6 +581,11 @@ public interface DirectReader<T> {
     }
 
     static double[] readDoubleArray(JqValues.JqCursor cursor) {
+        return readDoubleArray(cursor, false);
+    }
+
+    /** {@link #readDoubleArray(JqValues.JqCursor)}; with {@code rejectNull}, a null element falls back instead of binding the default. */
+    static double[] readDoubleArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new double[0];
         double[] buf = new double[8];
@@ -579,7 +594,7 @@ public interface DirectReader<T> {
             if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
             var pk = cursor.peekValue();
             if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (!cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
                 buf[size++] = 0.0d;
             } else if (pk == JqValues.JqCursor.ValueKind.NUMBER && cursor.readDouble()) {
                 buf[size++] = cursor.doubleValue();
@@ -591,6 +606,11 @@ public interface DirectReader<T> {
     }
 
     static float[] readFloatArray(JqValues.JqCursor cursor) {
+        return readFloatArray(cursor, false);
+    }
+
+    /** {@link #readFloatArray(JqValues.JqCursor)}; with {@code rejectNull}, a null element falls back instead of binding the default. */
+    static float[] readFloatArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new float[0];
         float[] buf = new float[8];
@@ -599,7 +619,7 @@ public interface DirectReader<T> {
             if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
             var pk = cursor.peekValue();
             if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (!cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
                 buf[size++] = 0.0f;
             } else if (pk == JqValues.JqCursor.ValueKind.NUMBER && cursor.readDouble()) {
                 buf[size++] = cursor.floatValue();
@@ -611,6 +631,11 @@ public interface DirectReader<T> {
     }
 
     static boolean[] readBooleanArray(JqValues.JqCursor cursor) {
+        return readBooleanArray(cursor, false);
+    }
+
+    /** {@link #readBooleanArray(JqValues.JqCursor)}; with {@code rejectNull}, a null element falls back instead of binding the default. */
+    static boolean[] readBooleanArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new boolean[0];
         boolean[] buf = new boolean[8];
@@ -619,7 +644,7 @@ public interface DirectReader<T> {
             if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
             var pk = cursor.peekValue();
             if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (!cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
                 buf[size++] = false;
             } else if ((pk == JqValues.JqCursor.ValueKind.TRUE || pk == JqValues.JqCursor.ValueKind.FALSE)
                     && cursor.readBoolean()) {
@@ -632,6 +657,11 @@ public interface DirectReader<T> {
     }
 
     static short[] readShortArray(JqValues.JqCursor cursor) {
+        return readShortArray(cursor, false);
+    }
+
+    /** {@link #readShortArray(JqValues.JqCursor)}; with {@code rejectNull}, a null element falls back instead of binding the default. */
+    static short[] readShortArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new short[0];
         short[] buf = new short[8];
@@ -640,7 +670,7 @@ public interface DirectReader<T> {
             if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
             var pk = cursor.peekValue();
             if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (!cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
                 buf[size++] = (short) 0;
             } else {
                 buf[size++] = readShort(cursor);
@@ -650,6 +680,11 @@ public interface DirectReader<T> {
     }
 
     static byte[] readByteArray(JqValues.JqCursor cursor) {
+        return readByteArray(cursor, false);
+    }
+
+    /** {@link #readByteArray(JqValues.JqCursor)}; with {@code rejectNull}, a null element falls back instead of binding the default. */
+    static byte[] readByteArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new byte[0];
         byte[] buf = new byte[8];
@@ -658,7 +693,7 @@ public interface DirectReader<T> {
             if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
             var pk = cursor.peekValue();
             if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (!cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
                 buf[size++] = (byte) 0;
             } else {
                 buf[size++] = readByte(cursor);
@@ -668,6 +703,11 @@ public interface DirectReader<T> {
     }
 
     static char[] readCharArray(JqValues.JqCursor cursor) {
+        return readCharArray(cursor, false);
+    }
+
+    /** {@link #readCharArray(JqValues.JqCursor)}; with {@code rejectNull}, a null element falls back instead of binding the default. */
+    static char[] readCharArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new char[0];
         char[] buf = new char[8];
@@ -676,7 +716,7 @@ public interface DirectReader<T> {
             if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
             var pk = cursor.peekValue();
             if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (!cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
                 buf[size++] = '\0';
             } else {
                 buf[size++] = readChar(cursor);

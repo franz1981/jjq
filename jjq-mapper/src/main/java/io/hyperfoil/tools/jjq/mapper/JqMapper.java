@@ -122,6 +122,7 @@ public final class JqMapper {
     /** Direct byte writers by exact class; immutable after {@code build()}. */
     private final java.util.Map<Class<?>, DirectWriter<?>> directWriters;
     private final MappingProfile profile;
+    private final ParseOptions parseOptions;
 
     private JqMapper(List<AnnotationBridge> bridges) {
         this(bridges, false, MappingProfile.JJQ, java.util.Map.of());
@@ -133,6 +134,14 @@ public final class JqMapper {
         this.failOnUnknownProperties = failOnUnknownProperties;
         this.profile = profile;
         this.directWriters = directWriters;
+        this.parseOptions = profile == MappingProfile.QUARKUS_JACKSON_3
+                ? ParseOptions.defaults().withDuplicatePolicy(ParseOptions.DuplicatePolicy.KEEP_LAST)
+                : ParseOptions.defaults();
+    }
+
+    /** Strict-parse options of the byte entry points under this mapper's profile. */
+    ParseOptions parseOptions() {
+        return parseOptions;
     }
 
     /**
@@ -760,7 +769,7 @@ public final class JqMapper {
         }
         if (borrowed) json = java.util.Arrays.copyOfRange(json, offset, offset + length);
         DecodeProbe.treeParse();
-        JqValue value = JqValues.parseStrict(json);
+        JqValue value = JqValues.parseStrict(json, parseOptions);
         if (value instanceof JqNull) return null;
         return fromJqValue(value, type);
     }
@@ -889,7 +898,7 @@ public final class JqMapper {
             return fromJqValue(doc.toJqValue(), type);
         }
         DecodeProbe.treeParse();
-        JqValue value = JqValues.parseStrict(json);
+        JqValue value = JqValues.parseStrict(json, parseOptions);
         if (value instanceof JqNull) return null;
         return fromJqValue(value, type);
     }
