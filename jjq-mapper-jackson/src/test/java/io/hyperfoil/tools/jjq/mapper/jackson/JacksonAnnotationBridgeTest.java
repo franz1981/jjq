@@ -994,4 +994,39 @@ class JacksonAnnotationBridgeTest {
         assertEquals(21, d.age);
         assertEquals("{\"name\":\"Ann\",\"age\":3}", mapper.toJqValue(b).toJsonString());
     }
+
+    @JsonIgnoreProperties({"left"})
+    static class IgnoresLeft {
+        public int left;
+        public int right;
+    }
+
+    @JsonIgnoreProperties({"right"})
+    static class IgnoresRight {
+        public int left;
+        public int right;
+    }
+
+    @Test
+    void concurrentIntrospectionKeepsEachClassItsOwnIgnoreList() throws Exception {
+        JacksonAnnotationBridge bridge = new JacksonAnnotationBridge();
+        java.lang.reflect.Field ignored = IgnoresLeft.class.getDeclaredField("left");
+        java.lang.reflect.Field kept = IgnoresLeft.class.getDeclaredField("right");
+        java.lang.reflect.Field other = IgnoresRight.class.getDeclaredField("left");
+        java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread churn = new Thread(() -> {
+            while (!stop.get()) bridge.isIgnored(other);
+        });
+        churn.start();
+        int wrong = 0;
+        try {
+            for (int i = 0; i < 2_000_000 && wrong == 0; i++) {
+                if (!bridge.isIgnored(ignored) || bridge.isIgnored(kept)) wrong++;
+            }
+        } finally {
+            stop.set(true);
+            churn.join();
+        }
+        assertEquals(0, wrong);
+    }
 }
