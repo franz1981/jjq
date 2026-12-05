@@ -1829,6 +1829,9 @@ public final class JqValues {
             return true;
         }
 
+        /** Set when an array loop ended on a missing separator instead of a consumed bracket. */
+        private boolean unclosedArray;
+
         /**
          * Consume the opening bracket of the top-level array. Object state
          * ({@link #beginObject}) resets per element, so array and object
@@ -1856,9 +1859,11 @@ public final class JqValues {
          * array must never look complete — {@code endInput} alone cannot
          * distinguish a consumed {@code ]} from EOF).
          *
-         * @return false when the closing bracket was consumed, true when an
-         *         element may follow (the caller's decode confirms or
-         *         falls back)
+         * @return false when the array ended, true when an element may
+         *         follow (the caller's decode confirms or falls back). An
+         *         end without a consumed closing bracket makes
+         *         {@link #endInput} report false for the rest of the
+         *         document
          */
         public boolean nextElement() {
             JsonByteReader r = this.r;
@@ -1881,10 +1886,14 @@ public final class JqValues {
                     r.skipWs();
                     return true;
                 }
-                // Missing separator: with content remaining, report the
-                // end so endInput falls back on it; at EOF report an
-                // element so the value decode fails instead.
-                return r.pos >= r.end;
+                // Missing separator: at EOF report an element so the
+                // value decode fails; with content remaining report the
+                // end and record that no ']' closed the array, so endInput
+                // falls back even when an enclosing object consumes that
+                // content as its own '}' or ','.
+                if (r.pos >= r.end) return true;
+                unclosedArray = true;
+                return false;
             }
             arrayCommaRequired = true;
             return true;
@@ -2945,7 +2954,7 @@ public final class JqValues {
         public boolean endInput() {
             JsonByteReader r = this.r;
             r.skipWs();
-            return r.pos >= r.end;
+            return r.pos >= r.end && !unclosedArray;
         }
     }
 

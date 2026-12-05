@@ -116,6 +116,7 @@ class RootMapReadTest {
             "{\"H\":[1],\"He\":[2,\"x\"]}",
             "[1]",
             "{\"He\":[2]} {}",
+            "{\"H\":[1}",
     })
     void intArrayMapBindsOrFailsLikeTheTreePath(String json) {
         Object expected;
@@ -215,5 +216,16 @@ class RootMapReadTest {
         assertEquals("Hydrogen", map.get("H").name);
         assertEquals(1, map.get("H").number);
         assertEquals(0, DecodeProbe.TREE_PARSES.get());
+    }
+
+    public record Shell(int[] values) {}
+
+    @Test
+    void unclosedArrayInARecordFieldIsMalformed() {
+        IllegalArgumentException tree = assertThrows(IllegalArgumentException.class,
+                () -> io.hyperfoil.tools.jjq.value.JqValues.parseStrict(utf8("{\"values\":[1}")));
+        IllegalArgumentException direct = assertThrows(IllegalArgumentException.class,
+                () -> mapper.fromJsonStrict(utf8("{\"values\":[1}"), Shell.class));
+        assertEquals(tree.getMessage(), direct.getMessage());
     }
 }
