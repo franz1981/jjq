@@ -197,6 +197,9 @@ final class ClassMapping<T> implements Mapping<T> {
                 && (pojoPath
                         ? creator == null && constructor != null
                         : creator == null || !creator.delegating());
+        this.anyDirectReadCandidate = anyHandlers != null && anyHandlers.setter() != null
+                && idInfo == null && builder == null && polySer == null
+                && pojoPath && creator == null && constructor != null;
         this.directRead = directReadEligible
                 ? ReflectionDirectRead.create(type, deserFields, pojoPath,
                         spreadConstructor, constructor, required,
@@ -219,6 +222,22 @@ final class ClassMapping<T> implements Mapping<T> {
     /** True when an any-getter appends entries after the mapped properties. */
     boolean hasAnyGetter() { return anyHandlers != null && anyHandlers.getter() != null; }
     /** Required wire names in declaration order (absent keys fail binding). */
+
+    private static final Object NO_ANY_READ = new Object();
+    private volatile Object anyDirectRead;
+    private final boolean anyDirectReadCandidate;
+
+    /** The streaming plan of a no-arg POJO with an any-setter, or null. Resolved on first use. */
+    AnyDirectRead anyDirectRead(JqMapper mapper) {
+        if (!anyDirectReadCandidate) return null;
+        Object plan = anyDirectRead;
+        if (plan == null) {
+            AnyDirectRead created = AnyDirectRead.create(type, constructor, anyHandlers.setter(), deserFields,
+                    anyHandlers.knownNames(), required, mapper);
+            anyDirectRead = plan = created == null ? NO_ANY_READ : created;
+        }
+        return plan == NO_ANY_READ ? null : (AnyDirectRead) plan;
+    }
 
     /** True when this mapping carries a reflection direct-read plan (#230). */
     boolean supportsDirectRead() { return directRead != null; }
@@ -1174,7 +1193,7 @@ final class ClassMapping<T> implements Mapping<T> {
                 throw e.prependPath(key);
             } catch (Throwable e) {
                 throw new JqMapperException("Failed to apply any-setter for key '" + key
-                        + "' on " + type.getName(), e);
+                        + "' on " + type.getName(), e).prependPath(key);
             }
         }
     }

@@ -712,7 +712,7 @@ public final class JqMapper {
                 DirectReader<?> reader = directArrayReaderFor(element);
                 if (reader != null) {
                     try {
-                        return (T) reader.read(json, offset, length, this);
+                        return (T) (borrowed ? reader.read(json, offset, length, this) : reader.read(json, this));
                     } catch (DirectReadFallbackException e) {
                         // Fall through to the generic route.
                     }
@@ -742,7 +742,7 @@ public final class JqMapper {
                 DirectReader<List<?>> reader = directListReaderFor((Class) element);
                 if (reader != null) {
                     try {
-                        return (T) reader.read(json, offset, length, this);
+                        return (T) (borrowed ? reader.read(json, offset, length, this) : reader.read(json, this));
                     } catch (DirectReadFallbackException e) {
                         // Fall through to the generic route.
                     }
@@ -762,7 +762,7 @@ public final class JqMapper {
         RootMapRead rootMap = rootMapPlan(type);
         if (rootMap != null) {
             try {
-                return (T) rootMap.read(json, offset, length, this);
+                return (T) rootMap.read(json, offset, length, this, borrowed);
             } catch (DirectReadFallbackException e) {
                 // Fall through to the generic route.
             }
@@ -859,7 +859,7 @@ public final class JqMapper {
         }
         if (reader != null) {
             try {
-                return reader.read(json, offset, length, this);
+                return borrowed ? reader.read(json, offset, length, this) : reader.read(json, this);
             } catch (DirectReadFallbackException e) {
                 // Fall through to the generic route: it reproduces today's
                 // exact behavior for coercions, binding errors and syntax
@@ -881,6 +881,16 @@ public final class JqMapper {
                 return cm.readDirect(json, offset, length, this);
             } catch (DirectReadFallbackException e) {
                 // Fall through to the generic route below.
+            }
+        }
+        if (mapping instanceof ClassMapping<T> cm) {
+            AnyDirectRead any = cm.anyDirectRead(this);
+            if (any != null) {
+                try {
+                    return type.cast(any.read(json, offset, length, this, borrowed));
+                } catch (DirectReadFallbackException e) {
+                    // Nothing was constructed: the generic route binds the document.
+                }
             }
         }
         if (borrowed) json = java.util.Arrays.copyOfRange(json, offset, offset + length);

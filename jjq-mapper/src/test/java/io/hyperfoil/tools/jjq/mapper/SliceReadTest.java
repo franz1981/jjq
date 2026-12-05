@@ -152,6 +152,11 @@ class SliceReadTest {
         JqMapper registered = JqMapper.builder().registerDirectReader(reader).build();
         registered.fromJsonStrict(array, PAD, doc.length, Element.class);
         assertArrayEquals(doc, seen[0]);
+        registered.fromJsonStrict(doc, 0, doc.length, Element.class);
+        assertNotSame(doc, seen[0]);
+        assertArrayEquals(doc, seen[0]);
+        registered.fromJsonStrict(doc, Element.class);
+        assertSame(doc, seen[0]);
     }
 
     @Test

@@ -29,20 +29,11 @@ final class RootMapRead {
     private static final DirectReadFallbackException FALLBACK = DirectReadFallbackException.INSTANCE;
 
     private final Type mapType;
-    private final Type valueType;
-    private final Class<?> valueRaw;
-    private final ReflectionDirectRead.Slot slot;
-    private final ClassMapping<?> mapping;
-    private final DirectReader<?> reader;
+    private final ValueRead value;
 
-    private RootMapRead(Type mapType, Type valueType, ReflectionDirectRead.Slot slot,
-                        ClassMapping<?> mapping, DirectReader<?> reader) {
+    private RootMapRead(Type mapType, ValueRead value) {
         this.mapType = mapType;
-        this.valueType = valueType;
-        this.valueRaw = TypeConverter.rawClass(valueType);
-        this.slot = slot;
-        this.mapping = mapping;
-        this.reader = reader;
+        this.value = value;
     }
 
     private static final int MAX_EXPECTED_ENTRIES = 1024;
@@ -61,50 +52,8 @@ final class RootMapRead {
         if (raw != Map.class && raw != LinkedHashMap.class && raw != HashMap.class) return null;
         Type[] args = pt.getActualTypeArguments();
         if (args.length != 2 || args[0] != String.class) return null;
-        Type valueType = args[1];
-        Class<?> valueRaw = TypeConverter.rawClass(valueType);
-        TypeConverter.Kind kind = TypeConverter.resolveKind(valueRaw, valueType);
-        if (kind == TypeConverter.Kind.RECORD
-                || (kind == TypeConverter.Kind.DEFAULT && valueType instanceof Class<?>
-                        && !valueRaw.isInterface() && TypeConverter.isPojoLike(valueRaw))) {
-            DirectReader<?> reader = mapper.directReaderFor(valueRaw);
-            Mapping<?> resolved = null;
-            if (reader == null) {
-                try {
-                    resolved = mapper.getMapping(valueRaw);
-                } catch (JqMapperException e) {
-                    return null;
-                }
-                if (resolved instanceof GeneratedMapping<?> generated) reader = generated.directReader();
-            }
-            if (reader != null) {
-                return bindsAtEnd(valueRaw, mapper) ? new RootMapRead(type, valueType, null, null, reader) : null;
-            }
-            if (resolved instanceof ClassMapping<?> cm && cm.directReadBindsAtEnd(mapper)) {
-                return new RootMapRead(type, valueType, null, cm, null);
-            }
-            return null;
-        }
-        ReflectionDirectRead.Slot slot = ReflectionDirectRead.valueSlot(valueRaw, valueType);
-        if (slot == null || !ReflectionDirectRead.runsNoUserCode(slot, mapper)) return null;
-        return new RootMapRead(type, valueType, slot, null, null);
-    }
-
-    /** True when a reader for {@code type} can only run user code in its final construction. */
-    private static boolean bindsAtEnd(Class<?> type, JqMapper mapper) {
-        BindingSchema schema;
-        try {
-            schema = BindingSchema.forType(type, mapper);
-        } catch (JqMapperException e) {
-            return false;
-        }
-        if (!schema.eligibleForDirectReader() || schema.anySetter() != null) return false;
-        for (BindingSchema.Field field : schema.fields()) {
-            if (field.usesProgram() || field.hasConverter() || field.hasFormatter()) return false;
-            ReflectionDirectRead.Slot slot = ReflectionDirectRead.valueSlot(field.javaType(), field.genericType());
-            if (slot == null || !ReflectionDirectRead.runsNoUserCode(slot, mapper)) return false;
-        }
-        return true;
+        ValueRead value = ValueRead.create(args[1], mapper);
+        return value == null ? null : new RootMapRead(type, value);
     }
 
     /**
@@ -114,7 +63,7 @@ final class RootMapRead {
      * @throws DirectReadFallbackException before any value was bound, to
      *         bind the whole document through the tree instead
      */
-    Object read(byte[] json, int offset, int length, JqMapper mapper) {
+    Object read(byte[] json, int offset, int length, JqMapper mapper, boolean borrowed) {
         ParseOptions options = mapper.parseOptions();
         boolean keepLast = options.duplicatePolicy() == ParseOptions.DuplicatePolicy.KEEP_LAST;
         JqValues.JqCursor c = JqValues.strictCursor(json, offset, length, options);
@@ -130,19 +79,11 @@ final class RootMapRead {
                 if (key == null || !c.expectColon() || (!keepLast && map.containsKey(key))) throw FALLBACK;
                 Object value;
                 try {
-                    long mark = c.mark();
-                    try {
-                        value = decode(c, mapper);
-                    } catch (DirectReadFallbackException e) {
-                        c.reset(mark);
-                        DecodeProbe.treeParse();
-                        JqValue tree = c.readValue();
-                        value = TypeConverter.toJava(tree, valueRaw, valueType, mapper);
-                    }
+                    value = this.value.read(c, mapper, borrowed);
                 } catch (JqMapperException e) {
                     throw e.prependPath(key);
                 }
-                bound |= value != null && slot == null;
+                bound |= value != null && !this.value.runsNoUserCode();
                 map.put(key, value);
             }
             if (!c.endInput()) throw FALLBACK;
@@ -160,30 +101,8 @@ final class RootMapRead {
         }
     }
 
-    private Object decode(JqValues.JqCursor c, JqMapper mapper) {
-        if (slot != null) {
-            try {
-                return ReflectionDirectRead.decode(c, slot, mapper);
-            } catch (RuntimeException e) {
-                throw FALLBACK;
-            }
-        }
-        if (c.peekValue() == JqValues.JqCursor.ValueKind.NULL) {
-            if (!c.readNull()) throw FALLBACK;
-            return null;
-        }
-        if (mapping != null) return mapping.directReadValueAt(c, mapper);
-        try {
-            return reader.readAt(c, mapper);
-        } catch (DirectReadFallbackException | JqMapperException e) {
-            throw e;
-        } catch (RuntimeException e) {
-            throw new JqMapperException("Failed to construct " + valueRaw.getName(), e);
-        }
-    }
-
     /** Malformed input wins over any binding failure, as on the tree path. */
-    private static void requireWellFormed(byte[] json, int offset, int length, ParseOptions options) {
+    static void requireWellFormed(byte[] json, int offset, int length, ParseOptions options) {
         DecodeProbe.treeParse();
         JqValues.parseStrict(json, offset, length, options);
     }

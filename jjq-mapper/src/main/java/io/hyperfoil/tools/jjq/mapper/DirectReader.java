@@ -51,7 +51,8 @@ public interface DirectReader<T> {
     /**
      * Read one JSON document from a region of an array the caller may
      * reuse as soon as this method returns: nothing reachable from the
-     * result may reference {@code json}. The default copies the region and
+     * result may reference {@code json}. The default copies the region,
+     * even one spanning the whole array, and
      * calls {@link #read(byte[], JqMapper)}; cursor-based readers override
      * it with {@link JqValues#strictCursor(byte[], int, int)}.
      *
@@ -63,8 +64,7 @@ public interface DirectReader<T> {
      * @throws DirectReadFallbackException to run the existing path instead
      */
     default T read(byte[] json, int offset, int length, JqMapper mapper) {
-        return read(offset == 0 && length == json.length
-                ? json : java.util.Arrays.copyOfRange(json, offset, offset + length), mapper);
+        return read(java.util.Arrays.copyOfRange(json, offset, offset + length), mapper);
     }
 
     /**
@@ -109,10 +109,13 @@ public interface DirectReader<T> {
 
     /**
      * Bridge for generated list readers: decode one element, converting
-     * any element failure (fallback signal, required-field error,
-     * constructor failure) into a whole-list
+     * a failure raised before user code ran (fallback signal,
+     * required-field error, malformed input) into a whole-list
      * {@link DirectReadFallbackException} — the tree path then reports
      * indexed binding errors and keeps syntax-before-binding precedence.
+     * A failure of user code itself (a constructor) is thrown as it is,
+     * marked {@link JqMapperException#isAfterUserCode()}: replaying the
+     * list would construct that element a second time.
      *
      * @param reader the element reader (generated, with {@link #readAt})
      * @param cursor the cursor positioned at the element's opening brace
@@ -127,8 +130,13 @@ public interface DirectReader<T> {
             @SuppressWarnings("unchecked")
             E element = (E) reader.readAt(cursor, mapper);
             return element;
-        } catch (RuntimeException e) {
+        } catch (JqMapperException e) {
+            if (e.isAfterUserCode()) throw e;
             throw DirectReadFallbackException.INSTANCE;
+        } catch (DirectReadFallbackException | IllegalArgumentException e) {
+            throw DirectReadFallbackException.INSTANCE;
+        } catch (RuntimeException e) {
+            throw constructionFailure(reader.type(), e);
         }
     }
 

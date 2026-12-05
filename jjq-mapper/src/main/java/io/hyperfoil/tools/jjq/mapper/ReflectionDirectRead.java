@@ -261,7 +261,13 @@ final class ReflectionDirectRead {
     Object read(byte[] json, int offset, int length, JqMapper mapper) {
         JqValues.JqCursor c = JqValues.strictCursor(json, offset, length);
         if (!c.beginDocument()) throw FALLBACK;
-        return readObjectAt(c, mapper, true, 0, false);
+        try {
+            return readObjectAt(c, mapper, true, 0, false);
+        } catch (JqMapperException e) {
+            // A constructor already ran: the read is not replayed, but malformed input still comes first.
+            if (e.isAfterUserCode()) RootMapRead.requireWellFormed(json, offset, length, mapper.parseOptions());
+            throw e;
+        }
     }
 
     /** The decode plan of a standalone value type, or null when the cursor cannot decode it. */
@@ -339,6 +345,9 @@ final class ReflectionDirectRead {
             if (!c.expectColon()) throw FALLBACK;
             try {
                 args[slots[k].targetIndex] = decodeValue(c, slots[k], mapper, depth);
+            } catch (JqMapperException e) {
+                if (e.isAfterUserCode()) throw e.prependPath(slots[k].field.jsonName());
+                throw FALLBACK;
             } catch (RuntimeException e) {
                 // Conversion failures (bridge kinds) fall back so the tree
                 // path reports them with its own ordering and paths.
@@ -360,16 +369,14 @@ final class ReflectionDirectRead {
             try {
                 return spreader.invoke(args);
             } catch (Throwable t) {
-                if (once) throw ClassMapping.constructionFailure(type, creator, t);
-                throw FALLBACK; // the tree re-runs and wraps identically
+                throw ClassMapping.constructionFailure(type, creator, t);
             }
         }
         Object instance;
         try {
             instance = noArgConstructor.invoke();
         } catch (Throwable t) {
-            if (once) throw ClassMapping.constructionFailure(type, null, t);
-            throw FALLBACK;
+            throw ClassMapping.constructionFailure(type, null, t);
         }
         for (int i = 0; i < n; i++) {
             if ((seen & (1L << i)) != 0L) {

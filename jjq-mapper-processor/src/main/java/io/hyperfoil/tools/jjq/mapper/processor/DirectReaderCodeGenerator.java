@@ -403,7 +403,8 @@ final class DirectReaderCodeGenerator {
             for (int i = 0; i < bindable.size(); i++) {
                 compToBind[bindable.get(i).recordComponentIndex()] = i;
             }
-            sb.append("            return new ").append(targetSourceName).append("(");
+            sb.append("            try {\n");
+            sb.append("                return new ").append(targetSourceName).append("(");
             for (int ci = 0; ci < allRecordComponents.size(); ci++) {
                 if (ci > 0) sb.append(", ");
                 if (compToBind[ci] >= 0) {
@@ -413,6 +414,10 @@ final class DirectReaderCodeGenerator {
                 }
             }
             sb.append(");\n");
+            sb.append("            } catch (RuntimeException _e) {\n");
+            sb.append("                throw io.hyperfoil.tools.jjq.mapper.DirectReader.constructionFailure(")
+              .append(targetSourceName).append(".class, _e);\n");
+            sb.append("            }\n");
         }
         sb.append("        }\n");
 
