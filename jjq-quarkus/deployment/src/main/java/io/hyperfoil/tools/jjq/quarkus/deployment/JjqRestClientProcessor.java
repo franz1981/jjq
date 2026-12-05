@@ -27,6 +27,10 @@ public class JjqRestClientProcessor {
             "application/stream+json");
     private static final List<String> WRITE_MEDIA_TYPES = List.of("application/json");
 
+    // By name: Vert.x is not on the classpath of an application without REST.
+    private static final String VERTX_JSON_READER = "io.hyperfoil.tools.jjq.quarkus.runtime.JjqVertxJsonMessageBodyReader";
+    private static final String VERTX_JSON_WRITER = "io.hyperfoil.tools.jjq.quarkus.runtime.JjqVertxJsonMessageBodyWriter";
+
     @BuildStep
     void registerClientProviders(Capabilities capabilities, JjqBuildTimeConfig config,
             BuildProducer<AdditionalBeanBuildItem> additionalBeans,
@@ -42,6 +46,9 @@ public class JjqRestClientProcessor {
                 .build());
         register(readers, writers, JjqJsonClientMessageBodyReader.class.getName(),
                 JjqJsonClientMessageBodyWriter.class.getName(), Object.class.getName());
+        for (String vertxJson : JjqProcessor.VERTX_JSON_TYPES) {
+            register(readers, writers, VERTX_JSON_READER, VERTX_JSON_WRITER, vertxJson);
+        }
     }
 
     private static void register(BuildProducer<MessageBodyReaderBuildItem> readers,

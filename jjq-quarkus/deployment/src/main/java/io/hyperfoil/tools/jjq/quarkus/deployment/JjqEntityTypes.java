@@ -272,7 +272,8 @@ public final class JjqEntityTypes {
             return false;
         }
         String name = type.getName();
-        return !(name.startsWith("java.") || name.startsWith("jdk.") || name.startsWith("sun."));
+        return !(name.startsWith("java.") || name.startsWith("jdk.") || name.startsWith("sun.")
+                || name.startsWith("io.vertx.core.json."));
     }
 
     private record Parameterized(Class<?> raw, java.lang.reflect.Type[] arguments) implements ParameterizedType {

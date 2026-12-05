@@ -27,6 +27,8 @@ import com.sun.net.httpserver.HttpServer;
 import io.hyperfoil.tools.jjq.mapper.JqMapper;
 import io.quarkus.maven.dependency.Dependency;
 import io.quarkus.test.QuarkusExtensionTest;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import jakarta.inject.Inject;
 
 /**
@@ -85,6 +87,12 @@ class JjqClientReplacementTest {
     }
 
     @Test
+    void vertxJsonEntitiesKeepTheirOwnEncoding() {
+        assertEquals(new JsonObject().put("hello", 3), remote.object().await().indefinitely());
+        assertEquals("/objects [1,\"two\"]", remote.send(new JsonArray().add(1).add("two")).await().indefinitely());
+    }
+
+    @Test
     void malformedResponseIsAClientWebApplicationException() {
         assertThrows(ClientWebApplicationException.class, () -> remote.malformed().await().indefinitely());
     }
@@ -108,10 +116,11 @@ class JjqClientReplacementTest {
                     "/elements", "{\"H\":{\"name\":\"Hydrogen\",\"number\":1,\"group\":1}}",
                     "/shells", "{\"H\":[1],\"Na\":[2,8,1]}",
                     "/renamed", "{\"wire_name\":\"x\"}",
+                    "/object", "{\"hello\":3}",
                     "/malformed", "{\"name\":");
             server.createContext("/", exchange -> {
                 String path = exchange.getRequestURI().getPath();
-                if (path.startsWith("/orders/")) {
+                if (exchange.getRequestMethod().equals("POST")) {
                     byte[] posted = (exchange.getRequestURI() + " "
                             + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))
                             .getBytes(StandardCharsets.UTF_8);

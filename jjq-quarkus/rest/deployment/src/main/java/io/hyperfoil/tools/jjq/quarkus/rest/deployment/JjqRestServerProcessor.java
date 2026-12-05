@@ -25,6 +25,8 @@ import io.hyperfoil.tools.jjq.quarkus.rest.runtime.JjqServerMessageBodyReader;
 import io.hyperfoil.tools.jjq.quarkus.rest.runtime.JjqServerMessageBodyWriter;
 import io.hyperfoil.tools.jjq.quarkus.rest.runtime.JjqValueServerMessageBodyReader;
 import io.hyperfoil.tools.jjq.quarkus.rest.runtime.JjqValueServerMessageBodyWriter;
+import io.hyperfoil.tools.jjq.quarkus.rest.runtime.JjqVertxJsonServerMessageBodyReader;
+import io.hyperfoil.tools.jjq.quarkus.rest.runtime.JjqVertxJsonServerMessageBodyWriter;
 import io.hyperfoil.tools.jjq.quarkus.runtime.JjqBuildTimeConfig;
 import io.hyperfoil.tools.jjq.value.JqValue;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
@@ -111,6 +113,22 @@ public class JjqRestServerProcessor {
                     .setPriority(JjqProcessor.REPLACEMENT_WRITER_PRIORITY)
                     .setRuntimeType(RuntimeType.SERVER)
                     .build());
+            for (String vertxJson : JjqProcessor.VERTX_JSON_TYPES) {
+                additionalReaders.produce(new MessageBodyReaderBuildItem.Builder(
+                        JjqVertxJsonServerMessageBodyReader.class.getName(), vertxJson)
+                        .setMediaTypeStrings(REPLACEMENT_MEDIA_TYPES)
+                        .setBuiltin(true)
+                        .setPriority(JjqProcessor.REPLACEMENT_READER_PRIORITY)
+                        .setRuntimeType(RuntimeType.SERVER)
+                        .build());
+                additionalWriters.produce(new MessageBodyWriterBuildItem.Builder(
+                        JjqVertxJsonServerMessageBodyWriter.class.getName(), vertxJson)
+                        .setMediaTypeStrings(REPLACEMENT_MEDIA_TYPES)
+                        .setBuiltin(true)
+                        .setPriority(JjqProcessor.REPLACEMENT_WRITER_PRIORITY)
+                        .setRuntimeType(RuntimeType.SERVER)
+                        .build());
+            }
         } else {
             // Priority ordering in Quarkus REST mirrors Jakarta REST filters:
             // ResourceReaderComparator sorts ASCENDING (lower wins), whereas

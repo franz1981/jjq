@@ -86,6 +86,13 @@ class JjqRestReplacementTest {
     }
 
     @Test
+    void vertxJsonEntitiesKeepTheirOwnEncoding() {
+        given().contentType(ContentType.JSON).body("{\"hello\":3}")
+                .when().post("/replacement/json")
+                .then().statusCode(200).body("hello", equalTo(3)).body("seen", equalTo(true));
+    }
+
+    @Test
     void constructorFailureIsABadRequest() {
         given().contentType(ContentType.JSON).body("{\"x\":1}")
                 .when().post("/replacement/rejecting")

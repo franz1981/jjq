@@ -34,7 +34,8 @@ class JjqClientEntityDiscoveryTest {
 
     @Test
     void pathAndQueryParametersAreNotTheEntityAndDefaultMethodsHaveNone() throws IOException {
-        assertEquals(Set.of(Order.class.getName()), types(discover(RemoteApi.class), Direction.CLIENT_REQUEST));
+        assertEquals(Set.of(Order.class.getName(), "io.vertx.core.json.JsonArray"),
+                types(discover(RemoteApi.class), Direction.CLIENT_REQUEST));
     }
 
     @Test
