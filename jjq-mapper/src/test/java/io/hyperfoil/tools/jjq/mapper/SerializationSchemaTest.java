@@ -61,4 +61,16 @@ class SerializationSchemaTest {
         assertEquals(List.of("field 'hidden' has no package-visible accessor or field"),
                 schema.directWriterIneligibilityReasons());
     }
+
+    public static class InheritsProtected extends io.hyperfoil.tools.jjq.mapper.otherpkg.ProtectedBase {
+        public int own = 1;
+    }
+
+    @Test
+    void protectedMemberOfASuperclassInAnotherPackageBlocksTheWriter() {
+        BindingSchema schema = JqMapper.create().bindingSchemaFor(InheritsProtected.class);
+        assertEquals(2, schema.serializationFields().size());
+        assertEquals(List.of("field 'inherited' has no package-visible accessor or field"),
+                schema.directWriterIneligibilityReasons());
+    }
 }

@@ -764,13 +764,23 @@ public final class BindingSchema {
             } else if (field.isStringShaped()) {
                 writerReasons.add("field '" + field.jsonName() + "' is string-shaped");
             }
-            if (read == null || Modifier.isPrivate(read.getModifiers())
-                    || Modifier.isPrivate(read.getDeclaringClass().getModifiers())) {
+            if (read == null || !accessibleFromPackageOf(raw, read)) {
                 writerReasons.add("field '" + field.jsonName() + "' has no package-visible accessor or field");
             }
         }
         return new BindingSchema(raw, type, bridges, fields, required, known,
                 construction, unknown, reasons, enumWires, mapper.profile(), write, writerReasons);
+    }
+
+    /** Whether a class generated beside {@code raw}, in its package, may read {@code member}. */
+    private static boolean accessibleFromPackageOf(Class<?> raw, java.lang.reflect.Member member) {
+        Class<?> declaring = member.getDeclaringClass();
+        boolean samePackage = declaring.getClassLoader() == raw.getClassLoader()
+                && declaring.getPackageName().equals(raw.getPackageName());
+        if (samePackage) {
+            return !Modifier.isPrivate(member.getModifiers()) && !Modifier.isPrivate(declaring.getModifiers());
+        }
+        return Modifier.isPublic(member.getModifiers()) && Modifier.isPublic(declaring.getModifiers());
     }
 
     /** The member behind the handle the mapper reads a property through, or null. */
