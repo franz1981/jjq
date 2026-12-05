@@ -1409,20 +1409,25 @@ public class JjqProcessor {
                                     Const.of("Failed to construct " + type.getName()), failure)));
                         });
                     };
-            cc.method("read", mc -> {
+            // The whole-array entry and the slice entry (a region of a
+            // borrowed array, decoded in place) share one body.
+            for (boolean slice : new boolean[] { false, true }) cc.method("read", mc -> {
                 // Erased signature (Object, not T): the JVM resolves
                 // interface dispatch by exact descriptor, so a covariant
                 // return here would need a synthetic bridge method (same
                 // rule as the generated enum bindings).
                 mc.returning(Object.class);
                 var json = mc.parameter("json", byte[].class);
+                var offset = slice ? mc.parameter("offset", int.class) : null;
+                var length = slice ? mc.parameter("length", int.class) : null;
                 // Nested fields consult the mapper indirectly through their
                 // reader; flat readers ignore it (everything is baked at
                 // build time).
                 var mapperParam = mc.parameter("mapper", JqMapper.class);
                 mc.body(bc -> {
-                    LocalVar cursor = bc.localVar("cursor",
-                            bc.invokeStatic(mStrict, List.of(json)));
+                    LocalVar cursor = bc.localVar("cursor", slice
+                            ? bc.invokeStatic(M_STRICT_SLICE, List.of(json, offset, length))
+                            : bc.invokeStatic(mStrict, List.of(json)));
                     ifNotFallback(bc, bc.invokeVirtual(mBeginDoc, cursor));
                     ifNotFallback(bc, bc.invokeVirtual(mBeginObj, cursor));
                     ReaderLoopState state = emitFieldLoop.emit(bc, cursor, mc.this_(), mapperParam);
@@ -1510,14 +1515,17 @@ public class JjqProcessor {
                 mc.returning(Class.class);
                 mc.body(bc -> bc.return_(Const.of(java.util.List.class)));
             });
-            cc.method("read", mc -> {
+            for (boolean slice : new boolean[] { false, true }) cc.method("read", mc -> {
                 // Erased signature, same rule as the element reader's read.
                 mc.returning(Object.class);
                 var json = mc.parameter("json", byte[].class);
+                var offset = slice ? mc.parameter("offset", int.class) : null;
+                var length = slice ? mc.parameter("length", int.class) : null;
                 var mapper = mc.parameter("mapper", JqMapper.class);
                 mc.body(bc -> {
-                    LocalVar cursor = bc.localVar("cursor",
-                            bc.invokeStatic(mStrict, List.of(json)));
+                    LocalVar cursor = bc.localVar("cursor", slice
+                            ? bc.invokeStatic(M_STRICT_SLICE, List.of(json, offset, length))
+                            : bc.invokeStatic(mStrict, List.of(json)));
                     ifNotFallback(bc, bc.invokeVirtual(mBeginDoc, cursor));
                     ifNotFallback(bc, bc.invokeVirtual(mBeginArray, cursor));
                     LocalVar list = bc.localVar("list",
@@ -1595,14 +1603,17 @@ public class JjqProcessor {
                 mc.returning(Class.class);
                 mc.body(bc -> bc.return_(Const.of(elementType.arrayType())));
             });
-            cc.method("read", mc -> {
+            for (boolean slice : new boolean[] { false, true }) cc.method("read", mc -> {
                 // Erased signature, same rule as the element reader's read.
                 mc.returning(Object.class);
                 var json = mc.parameter("json", byte[].class);
+                var offset = slice ? mc.parameter("offset", int.class) : null;
+                var length = slice ? mc.parameter("length", int.class) : null;
                 var mapper = mc.parameter("mapper", JqMapper.class);
                 mc.body(bc -> {
-                    LocalVar cursor = bc.localVar("cursor",
-                            bc.invokeStatic(mStrict, List.of(json)));
+                    LocalVar cursor = bc.localVar("cursor", slice
+                            ? bc.invokeStatic(M_STRICT_SLICE, List.of(json, offset, length))
+                            : bc.invokeStatic(mStrict, List.of(json)));
                     ifNotFallback(bc, bc.invokeVirtual(mBeginDoc, cursor));
                     ifNotFallback(bc, bc.invokeVirtual(mBeginArray, cursor));
                     LocalVar list = bc.localVar("list",

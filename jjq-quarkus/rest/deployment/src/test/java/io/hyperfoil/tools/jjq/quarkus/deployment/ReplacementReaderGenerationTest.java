@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -78,4 +79,19 @@ class ReplacementReaderGenerationTest {
         assertEquals(1, Rejecting.constructions);
     }
 
+    @Test
+    void documentReadersDecodeASliceInPlace() throws Throwable {
+        Map<String, byte[]> element = generate(Point.class);
+        String elementReader = JjqProcessor.directReaderClassNameFor(Point.class.getName());
+        Map<String, byte[]> list = new LinkedHashMap<>();
+        JjqProcessor.generateDirectListReader(list::put, Point.class, elementReader);
+        Map<String, byte[]> array = new LinkedHashMap<>();
+        JjqProcessor.generateDirectArrayReader(array::put, Point.class, elementReader);
+        DirectReader<Object> point = define(element);
+        point.getClass().getDeclaredMethod("read", byte[].class, int.class, int.class, JqMapper.class);
+        define(list).getClass().getDeclaredMethod("read", byte[].class, int.class, int.class, JqMapper.class);
+        define(array).getClass().getDeclaredMethod("read", byte[].class, int.class, int.class, JqMapper.class);
+        byte[] padded = utf8("}}{\"x\":1,\"y\":2}{{");
+        assertEquals(new Point(1, 2), point.read(padded, 2, padded.length - 4, jackson));
+    }
 }
