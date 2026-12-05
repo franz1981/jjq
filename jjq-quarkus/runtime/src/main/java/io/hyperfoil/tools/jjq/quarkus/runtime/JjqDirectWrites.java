@@ -119,6 +119,18 @@ public final class JjqDirectWrites {
         else mapper.appendJsonMapBytes(value, out);
     }
 
+    /** The entries of an any-getter map, flattened into the enclosing object. */
+    public static void entries(BytOutput out, Map<?, ?> entries, JqMapper mapper, boolean separate) {
+        if (entries == null) return;
+        for (Map.Entry<?, ?> entry : entries.entrySet()) {
+            if (separate) out.writeByte(',');
+            separate = true;
+            JqValues.appendJsonString(out, String.valueOf(entry.getKey()));
+            out.writeByte(':');
+            mapper.appendJsonBytes(entry.getValue(), out);
+        }
+    }
+
     public static void optional(BytOutput out, Optional<?> value, JqMapper mapper) {
         if (value == null || value.isEmpty()) out.writeNull();
         else mapper.appendJsonBytes(value.get(), out);

@@ -238,6 +238,9 @@ public class JjqEndpointBindingsProcessor {
      * through the member the mapper itself reads and written by the
      * {@link JjqDirectWrites} method of its kind.
      */
+    private static final MethodDesc M_ENTRIES = MethodDesc.of(JjqDirectWrites.class, "entries", void.class,
+            BytOutput.class, java.util.Map.class, JqMapper.class, boolean.class);
+
     static void generateDirectWriter(ClassOutput output, Class<?> type, BindingSchema schema) {
         if (!writable(schema)) {
             throw new IllegalArgumentException("jjq: " + type.getName() + " is not direct-writer eligible: "
@@ -287,6 +290,13 @@ public class JjqEndpointBindingsProcessor {
                         } else {
                             bc.invokeStatic(emitter, List.of(out, read));
                         }
+                    }
+                    BindingSchema.AnyGetter any = schema.anyGetter();
+                    if (any != null) {
+                        Expr entries = any.field()
+                                ? bc.get(bound.field(FieldDesc.of((java.lang.reflect.Field) any.member())))
+                                : invoke(bc, (java.lang.reflect.Method) any.member(), bound);
+                        bc.invokeStatic(M_ENTRIES, List.of(out, entries, mapper, Const.of(!properties.isEmpty())));
                     }
                     bc.invokeVirtual(mWriteByte, out, Const.of((int) '}'));
                     bc.return_();
