@@ -247,4 +247,19 @@ class RootMapReadTest {
         assertEquals(mapper.<Map<String, Element>>fromJsonStrict(json, type("elements")),
                 registered.<Map<String, Element>>fromJsonStrict(json, type("elements")));
     }
+
+    @Test
+    void intArraysOfEveryLengthAcrossTheLocalAndGrowthBoundaries() {
+        for (int length = 0; length <= 33; length++) {
+            int[] expected = new int[length];
+            StringBuilder json = new StringBuilder("{\"k\":[");
+            for (int i = 0; i < length; i++) {
+                expected[i] = (i + 1) * 7 - length;
+                json.append(i == 0 ? "" : ",").append(expected[i]);
+            }
+            Map<String, int[]> decoded = mapper.fromJsonStrict(utf8(json.append("]}").toString()), type("shells"));
+            assertArrayEquals(expected, decoded.get("k"), "length " + length);
+        }
+        assertEquals(0, DecodeProbe.TREE_PARSES.get());
+    }
 }

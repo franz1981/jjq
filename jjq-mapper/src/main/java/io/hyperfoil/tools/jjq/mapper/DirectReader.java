@@ -539,21 +539,52 @@ public interface DirectReader<T> {
     static int[] readIntArray(JqValues.JqCursor cursor, boolean rejectNull) {
         if (!cursor.beginArray()) throw DirectReadFallbackException.INSTANCE;
         if (!cursor.nextElement()) return new int[0];
-        int[] buf = new int[8];
+        // Short arrays stay in locals until ']' gives the exact length.
+        int v0 = 0, v1 = 0, v2 = 0, v3 = 0, v4 = 0, v5 = 0, v6 = 0, v7 = 0;
         int size = 0;
         do {
-            if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
-            var pk = cursor.peekValue();
-            if (pk == JqValues.JqCursor.ValueKind.NULL) {
-                if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
-                buf[size++] = 0;
-            } else if (pk == JqValues.JqCursor.ValueKind.NUMBER && cursor.readInt()) {
-                buf[size++] = cursor.intValue();
-            } else {
-                throw DirectReadFallbackException.INSTANCE;
+            int v = readIntElement(cursor, rejectNull);
+            switch (size++) {
+                case 0 -> v0 = v;
+                case 1 -> v1 = v;
+                case 2 -> v2 = v;
+                case 3 -> v3 = v;
+                case 4 -> v4 = v;
+                case 5 -> v5 = v;
+                case 6 -> v6 = v;
+                default -> v7 = v;
             }
+            if (!cursor.nextElement()) {
+                int[] exact = new int[size];
+                switch (size) {
+                    case 8: exact[7] = v7;
+                    case 7: exact[6] = v6;
+                    case 6: exact[5] = v5;
+                    case 5: exact[4] = v4;
+                    case 4: exact[3] = v3;
+                    case 3: exact[2] = v2;
+                    case 2: exact[1] = v1;
+                    default: exact[0] = v0;
+                }
+                return exact;
+            }
+        } while (size < 8);
+        int[] buf = {v0, v1, v2, v3, v4, v5, v6, v7, 0, 0, 0, 0, 0, 0, 0, 0};
+        do {
+            if (size == buf.length) buf = java.util.Arrays.copyOf(buf, size << 1);
+            buf[size++] = readIntElement(cursor, rejectNull);
         } while (cursor.nextElement());
         return size == buf.length ? buf : java.util.Arrays.copyOf(buf, size);
+    }
+
+    private static int readIntElement(JqValues.JqCursor cursor, boolean rejectNull) {
+        var pk = cursor.peekValue();
+        if (pk == JqValues.JqCursor.ValueKind.NULL) {
+            if (rejectNull || !cursor.readNull()) throw DirectReadFallbackException.INSTANCE;
+            return 0;
+        }
+        if (pk == JqValues.JqCursor.ValueKind.NUMBER && cursor.readInt()) return cursor.intValue();
+        throw DirectReadFallbackException.INSTANCE;
     }
 
     static long[] readLongArray(JqValues.JqCursor cursor) {
