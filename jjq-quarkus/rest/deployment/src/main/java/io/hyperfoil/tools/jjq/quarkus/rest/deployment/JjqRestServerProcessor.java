@@ -102,11 +102,13 @@ public class JjqRestServerProcessor {
             additionalReaders.produce(new MessageBodyReaderBuildItem.Builder(objectReader, Object.class.getName())
                     .setMediaTypeStrings(REPLACEMENT_MEDIA_TYPES)
                     .setBuiltin(true)
+                    .setPriority(JjqProcessor.REPLACEMENT_READER_PRIORITY)
                     .setRuntimeType(RuntimeType.SERVER)
                     .build());
             additionalWriters.produce(new MessageBodyWriterBuildItem.Builder(objectWriter, Object.class.getName())
                     .setMediaTypeStrings(REPLACEMENT_MEDIA_TYPES)
                     .setBuiltin(true)
+                    .setPriority(JjqProcessor.REPLACEMENT_WRITER_PRIORITY)
                     .setRuntimeType(RuntimeType.SERVER)
                     .build());
         } else {

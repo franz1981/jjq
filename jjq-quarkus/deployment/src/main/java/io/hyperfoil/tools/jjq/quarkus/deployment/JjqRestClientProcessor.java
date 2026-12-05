@@ -40,16 +40,22 @@ public class JjqRestClientProcessor {
                 .addBeanClass(JjqJsonClientMessageBodyWriter.class.getName())
                 .setUnremovable()
                 .build());
-        readers.produce(new MessageBodyReaderBuildItem.Builder(
-                JjqJsonClientMessageBodyReader.class.getName(), Object.class.getName())
+        register(readers, writers, JjqJsonClientMessageBodyReader.class.getName(),
+                JjqJsonClientMessageBodyWriter.class.getName(), Object.class.getName());
+    }
+
+    private static void register(BuildProducer<MessageBodyReaderBuildItem> readers,
+            BuildProducer<MessageBodyWriterBuildItem> writers, String reader, String writer, String entityType) {
+        readers.produce(new MessageBodyReaderBuildItem.Builder(reader, entityType)
                 .setMediaTypeStrings(READ_MEDIA_TYPES)
                 .setBuiltin(true)
+                .setPriority(JjqProcessor.REPLACEMENT_READER_PRIORITY)
                 .setRuntimeType(RuntimeType.CLIENT)
                 .build());
-        writers.produce(new MessageBodyWriterBuildItem.Builder(
-                JjqJsonClientMessageBodyWriter.class.getName(), Object.class.getName())
+        writers.produce(new MessageBodyWriterBuildItem.Builder(writer, entityType)
                 .setMediaTypeStrings(WRITE_MEDIA_TYPES)
                 .setBuiltin(true)
+                .setPriority(JjqProcessor.REPLACEMENT_WRITER_PRIORITY)
                 .setRuntimeType(RuntimeType.CLIENT)
                 .build());
     }

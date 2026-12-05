@@ -281,6 +281,19 @@ public class JjqProcessor {
         }
     }
 
+    /** The Vert.x JSON types, which keep their own codec in replacement mode. */
+    public static final List<String> VERTX_JSON_TYPES = List.of("io.vertx.core.json.JsonObject",
+            "io.vertx.core.json.JsonArray");
+
+    /**
+     * Replacement-mode provider priorities: ahead of the other built-in
+     * JSON providers an application may also install (readers sort
+     * ascending, writers descending), while staying built-in, so that the
+     * application's own providers keep precedence.
+     */
+    public static final int REPLACEMENT_READER_PRIORITY = jakarta.ws.rs.Priorities.USER - 100;
+    public static final int REPLACEMENT_WRITER_PRIORITY = jakarta.ws.rs.Priorities.USER + 100;
+
     static final String REPLACEMENT_PROPERTY = "quarkus.jjq.rest-replacement";
     static final String JACKSON_BRIDGE = "io.hyperfoil.tools:jjq-mapper-jackson";
 
