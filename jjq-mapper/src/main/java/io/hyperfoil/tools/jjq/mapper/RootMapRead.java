@@ -98,7 +98,7 @@ final class RootMapRead {
         } catch (JqMapperException e) {
             return false;
         }
-        if (!schema.eligibleForDirectReader()) return false;
+        if (!schema.eligibleForDirectReader() || schema.anySetter() != null) return false;
         for (BindingSchema.Field field : schema.fields()) {
             if (field.usesProgram() || field.hasConverter() || field.hasFormatter()) return false;
             ReflectionDirectRead.Slot slot = ReflectionDirectRead.valueSlot(field.javaType(), field.genericType());
@@ -130,11 +130,11 @@ final class RootMapRead {
                 if (key == null || !c.expectColon() || (!keepLast && map.containsKey(key))) throw FALLBACK;
                 Object value;
                 try {
-                    c.mark();
+                    long mark = c.mark();
                     try {
                         value = decode(c, mapper);
                     } catch (DirectReadFallbackException e) {
-                        c.reset();
+                        c.reset(mark);
                         DecodeProbe.treeParse();
                         JqValue tree = c.readValue();
                         value = TypeConverter.toJava(tree, valueRaw, valueType, mapper);

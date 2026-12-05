@@ -167,13 +167,72 @@ public final class BindingSchema {
      */
     private final java.util.Map<Class<?>, java.util.Map<String, String>> enumWireNames;
 
+    private final AnySetter anySetter;
+    private final AnyGetter anyGetter;
+    private final Set<String> skippedNames;
+
+    /** How a null any-setter map field gets its map on the first extra key. */
+    public enum MapInit {
+        /** A method, or a field whose map is never created by the reader. */
+        NONE,
+        /** {@code new LinkedHashMap<>()}. */
+        LINKED_HASH_MAP,
+        /** The field class's no-arg constructor. */
+        NO_ARG_CONSTRUCTOR,
+        /** Nothing can create it: the first extra key fails unless the instance initialized the field. */
+        UNCONSTRUCTIBLE
+    }
+
+    /**
+     * The member receiving the keys no property claims.
+     *
+     * @param member         the method {@code (key, value)} or the map field
+     * @param field          true for a map field
+     * @param declaringClass the class declaring the member
+     * @param keyType        {@code String} or {@code Object}
+     * @param valueType      the value type, resolved against the bound class
+     * @param valueClass     its raw class
+     * @param valueKind      its decode kind
+     * @param accessible     whether a class in the bound type's package may use the member
+     * @param mapInit        how a null map field is initialized
+     */
+    public record AnySetter(java.lang.reflect.Member member, boolean field, Class<?> declaringClass,
+                            Class<?> keyType, Type valueType, Class<?> valueClass, TypeConverter.Kind valueKind,
+                            boolean accessible, MapInit mapInit) {}
+
+    /**
+     * The member whose entries are written after the properties.
+     *
+     * @param member         the no-arg method or the map field
+     * @param field          true for a map field
+     * @param declaringClass the class declaring the member
+     * @param valueType      the map's value type, resolved against the bound class
+     * @param returnsMap     false when the member yields a {@code JqObject}
+     * @param accessible     whether a class in the bound type's package may use the member
+     */
+    public record AnyGetter(java.lang.reflect.Member member, boolean field, Class<?> declaringClass,
+                            Type valueType, boolean returnsMap, boolean accessible) {}
+
+    /** The any-setter, or null. Present exactly when {@link #unknownPolicy()} forwards. */
+    public AnySetter anySetter() { return anySetter; }
+
+    /** The any-getter, or null. A direct writer emits its entries after {@link #serializationFields()}, skipping a null map. */
+    public AnyGetter anyGetter() { return anyGetter; }
+
+    /** Wire names that are neither bound nor forwarded to the any-setter: their values are skipped. */
+    public Set<String> skippedNames() { return skippedNames; }
+
     private BindingSchema(Class<?> targetType, Type genericType, List<String> bridgeClassNames,
                           List<Field> fields, Set<String> required, Set<String> knownKeys,
                           Construction construction, UnknownPolicy unknownPolicy,
                           List<String> ineligibilityReasons,
                           java.util.Map<Class<?>, java.util.Map<String, String>> enumWireNames,
                           MappingProfile profile, List<WriteProperty> serializationFields,
-                          List<String> directWriterIneligibilityReasons) {
+                          List<String> directWriterIneligibilityReasons,
+                          AnySetter anySetter, AnyGetter anyGetter, Set<String> skippedNames) {
+        this.anySetter = anySetter;
+        this.anyGetter = anyGetter;
+        this.skippedNames = java.util.Collections.unmodifiableSet(new LinkedHashSet<>(skippedNames));
         this.profile = profile;
         this.serializationFields = List.copyOf(serializationFields);
         this.directWriterIneligibilityReasons = List.copyOf(directWriterIneligibilityReasons);
@@ -556,9 +615,6 @@ public final class BindingSchema {
         if (mapping.idInfo() != null) {
             reasons.add("identity binding on property '" + mapping.idInfo().property() + "'");
         }
-        if (mapping.hasAnySetter()) {
-            reasons.add("any-setter forwards unknown keys");
-        }
 
         Construction construction;
         if (mapping.builder() != null) {
@@ -589,9 +645,37 @@ public final class BindingSchema {
         List<Field> fields = new ArrayList<>();
         Set<String> required = new LinkedHashSet<>();
         Set<String> known = new LinkedHashSet<>();
+        java.util.Map<Class<?>, java.util.Map<String, String>> anyEnumWires = new java.util.LinkedHashMap<>();
+        AnySetter anySetter = null;
+        if (mapping.anySetter() != null) {
+            AnyMembers.Setter setter = mapping.anySetter();
+            anySetter = new AnySetter(setter.member, setter.isField(), setter.member.getDeclaringClass(),
+                    setter.keyType, setter.valueType, setter.valueRaw, setter.valueKind,
+                    accessibleFromPackageOf(raw, setter.member), MapInit.valueOf(setter.mapInit.name()));
+            if (construction != Construction.POJO) {
+                reasons.add("any-setter needs no-arg POJO construction");
+            }
+            if (!anySetter.accessible()) {
+                reasons.add("any-setter '" + setter.member.getName() + "' is not package-visible");
+            }
+            if (setter.mapInit == AnyMembers.MapInit.UNCONSTRUCTIBLE) {
+                reasons.add("any-setter field '" + setter.member.getName() + "' has no constructible map");
+            }
+            if (setter.untyped()) {
+                reasons.add("any-setter takes untyped values");
+            } else if (!isDirectScalar(setter.valueKind) && !isPrimitiveArray(setter.valueKind, setter.valueRaw)) {
+                if (setter.valueType instanceof Class<?> && (setter.valueKind == TypeConverter.Kind.RECORD
+                        || setter.valueKind == TypeConverter.Kind.DEFAULT || setter.valueKind == TypeConverter.Kind.ENUM)) {
+                    checkElementDirectReadable(setter.valueRaw, raw, setter.member.getName(), "any-setter value",
+                            mapper, inProgress, anyEnumWires, reasons);
+                } else {
+                    reasons.add("any-setter value has kind " + setter.valueKind);
+                }
+            }
+        }
         // Wire tables for handled enums referenced by eligible fields,
         // elements or Optional inners (recorded by enumDirectReadable).
-        java.util.Map<Class<?>, java.util.Map<String, String>> enumWires = new java.util.LinkedHashMap<>();
+        java.util.Map<Class<?>, java.util.Map<String, String>> enumWires = anyEnumWires;
         for (FieldMapping field : mapping.deserFields()) {
             if (field.isIgnored() || field.skipDeserialize()) continue;
             boolean isRequired = mapping.required().contains(field.jsonName());
@@ -744,8 +828,22 @@ public final class BindingSchema {
         if (mapping.idInfo() != null) {
             writerReasons.add("identity binding on property '" + mapping.idInfo().property() + "'");
         }
-        if (mapping.hasAnyGetter()) {
-            writerReasons.add("any-getter appends dynamic properties");
+        AnyGetter anyGetter = null;
+        if (mapping.anyGetter() != null) {
+            AnyMembers.Getter getter = mapping.anyGetter();
+            anyGetter = new AnyGetter(getter.member, getter.isField(), getter.member.getDeclaringClass(),
+                    getter.valueType, getter.returnsMap, accessibleFromPackageOf(raw, getter.member));
+            if (!getter.returnsMap) {
+                writerReasons.add("any-getter returns a JqObject");
+            } else if (!anyGetter.accessible()) {
+                writerReasons.add("any-getter '" + getter.member.getName() + "' is not package-visible");
+            }
+        }
+        Set<String> skipped = new LinkedHashSet<>();
+        if (mapping.anySetterClaimedNames() != null) {
+            for (String name : mapping.anySetterClaimedNames()) {
+                if (!known.contains(name)) skipped.add(name);
+            }
         }
         if (Modifier.isPrivate(raw.getModifiers())) {
             writerReasons.add("private class uses the reflective path");
@@ -769,7 +867,8 @@ public final class BindingSchema {
             }
         }
         return new BindingSchema(raw, type, bridges, fields, required, known,
-                construction, unknown, reasons, enumWires, mapper.profile(), write, writerReasons);
+                construction, unknown, reasons, enumWires, mapper.profile(), write, writerReasons,
+                anySetter, anyGetter, skipped);
     }
 
     /** Whether a class generated beside {@code raw}, in its package, may read {@code member}. */
@@ -869,6 +968,6 @@ public final class BindingSchema {
                 ? UnknownPolicy.FAIL_ON_UNKNOWN : UnknownPolicy.IGNORE_UNKNOWN;
         return new BindingSchema(raw, type, bridges, List.of(), Set.of(), Set.of(),
                 Construction.UNSUPPORTED, unknown, List.of(reason), java.util.Map.of(),
-                mapper.profile(), List.of(), List.of(reason));
+                mapper.profile(), List.of(), List.of(reason), null, null, Set.of());
     }
 }

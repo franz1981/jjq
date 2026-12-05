@@ -463,21 +463,85 @@ public class JacksonAnnotationBridge implements AnnotationBridge {
 
     @Override
     public java.lang.reflect.Method resolveAnySetter(Class<?> type) {
-        for (java.lang.reflect.Method m : type.getMethods()) {
-            if (m.isAnnotationPresent(JsonAnySetter.class)
-                    && m.getParameterCount() == 2
-                    && m.getParameterTypes()[0] == String.class) {
-                return m;
+        return resolveAnySetterElement(type) instanceof java.lang.reflect.Method m ? m : null;
+    }
+
+    @Override
+    public java.lang.reflect.Method resolveAnyGetter(Class<?> type) {
+        return resolveAnyGetterElement(type) instanceof java.lang.reflect.Method m ? m : null;
+    }
+
+    /** Jackson's choice: one enabled method, else one enabled field, else a creator parameter. */
+    @Override
+    public java.lang.reflect.AnnotatedElement resolveAnySetterElement(Class<?> type) {
+        java.lang.reflect.AnnotatedElement member = anyMember(type, JsonAnySetter.class, 2, "any-setter");
+        if (member != null && !(type.isRecord() && member instanceof Field)) return member;
+        for (java.lang.reflect.Constructor<?> constructor : type.getDeclaredConstructors()) {
+            for (java.lang.reflect.Parameter parameter : constructor.getParameters()) {
+                JsonAnySetter annotation = parameter.getAnnotation(JsonAnySetter.class);
+                if (annotation != null && annotation.enabled()) return parameter;
             }
         }
         return null;
     }
 
     @Override
-    public java.lang.reflect.Method resolveAnyGetter(Class<?> type) {
-        for (java.lang.reflect.Method m : type.getMethods()) {
-            if (m.isAnnotationPresent(JsonAnyGetter.class) && m.getParameterCount() == 0) {
-                return m;
+    public java.lang.reflect.AnnotatedElement resolveAnyGetterElement(Class<?> type) {
+        return anyMember(type, JsonAnyGetter.class, 0, "any-getter");
+    }
+
+    private static boolean enabled(java.lang.annotation.Annotation annotation) {
+        return annotation instanceof JsonAnySetter setter ? setter.enabled()
+                : annotation instanceof JsonAnyGetter getter && getter.enabled();
+    }
+
+    private static java.lang.reflect.AnnotatedElement anyMember(
+            Class<?> type, Class<? extends java.lang.annotation.Annotation> annotation, int parameters, String role) {
+        java.lang.reflect.Method method = null;
+        Set<String> seen = new java.util.HashSet<>();
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                if (m.getParameterCount() != parameters || java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                // the most specific declaration decides; its annotation may come from the method it overrides
+                if (!seen.add(m.getName() + java.util.Arrays.toString(m.getParameterTypes()))
+                        || m.isBridge() || m.isSynthetic()) continue;
+                java.lang.annotation.Annotation found = inherited(m, annotation);
+                if (found == null || !enabled(found)) continue;
+                if (method != null) {
+                    throw new io.hyperfoil.tools.jjq.mapper.JqMapperException("Multiple " + role + " methods on "
+                            + type.getName() + ": " + method.getName() + ", " + m.getName());
+                }
+                method = m;
+            }
+        }
+        if (method != null) return method;
+        Field field = null;
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                java.lang.annotation.Annotation found = f.getAnnotation(annotation);
+                if (found == null || !enabled(found)) continue;
+                if (field != null) {
+                    throw new io.hyperfoil.tools.jjq.mapper.JqMapperException("Multiple " + role + " fields on "
+                            + type.getName() + ": " + field.getName() + ", " + f.getName());
+                }
+                field = f;
+            }
+        }
+        return field;
+    }
+
+    private static java.lang.annotation.Annotation inherited(
+            java.lang.reflect.Method method, Class<? extends java.lang.annotation.Annotation> annotation) {
+        for (Class<?> c = method.getDeclaringClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals(method.getName()) || m.isBridge()
+                        || m.getParameterCount() != method.getParameterCount()) continue;
+                boolean overridden = true;
+                for (int i = 0; i < m.getParameterCount(); i++) {
+                    overridden &= m.getParameterTypes()[i].isAssignableFrom(method.getParameterTypes()[i]);
+                }
+                java.lang.annotation.Annotation found = overridden ? m.getAnnotation(annotation) : null;
+                if (found != null) return found;
             }
         }
         return null;

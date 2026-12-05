@@ -31,6 +31,29 @@ public class JqMapperException extends RuntimeException {
     // throw site unless the mismatch is already contextualized. Prepending is
     // allocation-free on success paths (only executed while throwing).
 
+    private boolean afterUserCode;
+
+    /**
+     * Mark this failure as raised by, or after, user code (a constructor,
+     * creator, setter or any-setter): the read that hit it must not be
+     * replayed on another path. Returns {@code this}.
+     *
+     * @return this exception
+     */
+    public JqMapperException afterUserCode() {
+        afterUserCode = true;
+        return this;
+    }
+
+    /**
+     * Whether user code already ran for the value this failure belongs to.
+     *
+     * @return true when replaying the read would run user code twice
+     */
+    public boolean isAfterUserCode() {
+        return afterUserCode;
+    }
+
     /** Path segments, outermost first. Elements are String (field) or Integer (index). */
     private final java.util.List<Object> pathSegments = new java.util.ArrayList<>();
 

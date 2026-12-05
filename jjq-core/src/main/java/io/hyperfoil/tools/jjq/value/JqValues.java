@@ -2912,39 +2912,56 @@ public final class JqValues {
             return false;
         }
 
-        private int markPos;
-        private int markObjectDepth;
-        private int markPositionalHint;
-        private boolean markCommaRequired;
-        private boolean markArrayCommaRequired;
+        private static final long MARK_COMMA = 1L << 62;
+        private static final long MARK_ARRAY_COMMA = 1L << 63;
 
         /**
-         * Remember the cursor state before a value, so a reader that
-         * abandons the value's typed decode can {@link #reset()} and take
-         * {@link #readValue()} instead. One level: a later mark replaces it.
+         * Capture the cursor state before a value, so a reader that
+         * abandons the value's typed decode can {@link #reset(long)} and
+         * take {@link #readValue()} instead. Marks nest: each is a value
+         * the caller keeps.
+         *
+         * @return the state to hand to {@link #reset(long)}
          */
-        public void mark() {
-            markPos = r.pos;
-            markObjectDepth = objectDepth;
-            markPositionalHint = positionalHint;
-            markCommaRequired = commaRequired;
-            markArrayCommaRequired = arrayCommaRequired;
+        public long mark() {
+            return (r.pos & 0xFFFFFFFFL) | ((long) objectDepth << 32)
+                    | (commaRequired ? MARK_COMMA : 0L) | (arrayCommaRequired ? MARK_ARRAY_COMMA : 0L);
         }
 
-        /** Return to the state of the last {@link #mark()}. */
-        public void reset() {
-            r.pos = markPos;
-            objectDepth = markObjectDepth;
-            positionalHint = markPositionalHint;
-            commaRequired = markCommaRequired;
-            arrayCommaRequired = markArrayCommaRequired;
+        /**
+         * Return to the state captured by {@link #mark()}.
+         *
+         * @param mark a value returned by {@link #mark()} on this cursor
+         */
+        public void reset(long mark) {
+            int depth = (int) (mark >>> 32) & 0x3FFFFFFF;
+            r.pos = (int) mark;
+            objectDepth = depth;
+            positionalHint = -1;
+            commaRequired = (mark & MARK_COMMA) != 0L;
+            arrayCommaRequired = (mark & MARK_ARRAY_COMMA) != 0L;
             UnknownState u = r.unknown;
             if (u != null) {
-                if (markObjectDepth < 1) u.d1Count = 0;
+                if (depth < 1) u.d1Count = 0;
                 if (u.deepCounts != null) {
-                    java.util.Arrays.fill(u.deepCounts, Math.max(markObjectDepth + 1, 0), u.deepCounts.length, 0);
+                    java.util.Arrays.fill(u.deepCounts, Math.min(depth + 1, u.deepCounts.length), u.deepCounts.length, 0);
                 }
             }
+        }
+
+        /**
+         * {@link #readValue()} for input the caller only borrows: the tree
+         * is parsed from a private copy of the value's bytes, so nothing
+         * in it references the cursor's array.
+         *
+         * @return the parsed value
+         * @throws IllegalArgumentException on malformed input
+         */
+        public JqValue readValueDetached() {
+            int start = r.pos;
+            parseValueBytes(r, objectDepth);
+            return parseStrict(java.util.Arrays.copyOfRange(r.data, start, r.pos),
+                    options.withBomPolicy(ParseOptions.BomPolicy.REJECT));
         }
 
         /**

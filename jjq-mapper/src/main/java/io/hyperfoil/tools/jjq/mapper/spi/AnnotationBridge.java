@@ -92,6 +92,31 @@ public interface AnnotationBridge {
     }
 
     /**
+     * Resolve the any-setter member with the foreign annotations' own
+     * rules: a method, a {@code Map} field, or any other annotated element
+     * (a creator parameter, say), which the mapper then reports as
+     * unsupported instead of dropping it. Defaults to
+     * {@link #resolveAnySetter(Class)}.
+     *
+     * @param type the class to inspect
+     * @return the annotated element, or {@code null} if not present
+     */
+    default java.lang.reflect.AnnotatedElement resolveAnySetterElement(Class<?> type) {
+        return resolveAnySetter(type);
+    }
+
+    /**
+     * Resolve the any-getter member: a method or a {@code Map} field.
+     * Defaults to {@link #resolveAnyGetter(Class)}.
+     *
+     * @param type the class to inspect
+     * @return the annotated element, or {@code null} if not present
+     */
+    default java.lang.reflect.AnnotatedElement resolveAnyGetterElement(Class<?> type) {
+        return resolveAnyGetter(type);
+    }
+
+    /**
      * Resolve an any-getter method (extra-field emission, Jackson's
      * {@code @JsonAnyGetter} equivalent) declared on the class.
      *

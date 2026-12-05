@@ -94,6 +94,20 @@ public interface DirectReader<T> {
     }
 
     /**
+     * The failure a reader throws when the constructor of {@code type}
+     * threw: the mapper's own message, the cause kept, and marked
+     * {@link JqMapperException#isAfterUserCode() after user code} so no
+     * caller replays the read and constructs a second time.
+     *
+     * @param type  the type under construction
+     * @param cause what the constructor threw
+     * @return the exception to throw
+     */
+    static JqMapperException constructionFailure(Class<?> type, Throwable cause) {
+        return ClassMapping.constructionFailure(type, null, cause);
+    }
+
+    /**
      * Bridge for generated list readers: decode one element, converting
      * any element failure (fallback signal, required-field error,
      * constructor failure) into a whole-list
