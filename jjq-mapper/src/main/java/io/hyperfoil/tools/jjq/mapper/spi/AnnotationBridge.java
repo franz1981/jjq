@@ -92,6 +92,18 @@ public interface AnnotationBridge {
     }
 
     /**
+     * Wire names the class ignores as a whole (Jackson's class-level
+     * {@code @JsonIgnoreProperties}), whether or not a member carries
+     * them: an any-setter never receives these keys.
+     *
+     * @param type the class to inspect
+     * @return the ignored names, empty by default
+     */
+    default java.util.Set<String> resolveIgnoredProperties(Class<?> type) {
+        return java.util.Set.of();
+    }
+
+    /**
      * Resolve the any-setter member with the foreign annotations' own
      * rules: a method, a {@code Map} field, or any other annotated element
      * (a creator parameter, say), which the mapper then reports as

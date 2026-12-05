@@ -197,6 +197,23 @@ final class ClassMapping<T> implements Mapping<T> {
                 && (pojoPath
                         ? creator == null && constructor != null
                         : creator == null || !creator.delegating());
+        Map<String, Integer> ordered = null;
+        if (anyHandlers != null && anyHandlers.setter() != null) {
+            ordered = new java.util.HashMap<>();
+            for (int i = 0; i < fields.length && ordered != null; i++) {
+                FieldMapping field = fields[i];
+                if (field.isIgnored() || field.skipDeserialize() || !field.hasSetter()) continue;
+                if (field.usesProgram()) {
+                    ordered = null; // program fields read the whole document: keep the field-order binder
+                    break;
+                }
+                ordered.put(field.jsonName(), i);
+                if (field.aliases() != null) {
+                    for (String alias : field.aliases()) ordered.put(alias, i);
+                }
+            }
+        }
+        this.orderedFields = ordered;
         this.anyDirectReadCandidate = anyHandlers != null && anyHandlers.setter() != null
                 && idInfo == null && builder == null && polySer == null
                 && pojoPath && creator == null && constructor != null;
@@ -223,6 +240,8 @@ final class ClassMapping<T> implements Mapping<T> {
     boolean hasAnyGetter() { return anyHandlers != null && anyHandlers.getter() != null; }
     /** Required wire names in declaration order (absent keys fail binding). */
 
+    /** Wire name or alias to field index, for any-setter POJOs bound in document order; else null. */
+    private final Map<String, Integer> orderedFields;
     private static final Object NO_ANY_READ = new Object();
     private volatile Object anyDirectRead;
     private final boolean anyDirectReadCandidate;
@@ -553,7 +572,7 @@ final class ClassMapping<T> implements Mapping<T> {
 
         return new ClassMapping<>(type, fields, ctor, useSpread,
                 canUseFastPath ? nameMap : null, canUseFastPath,
-                resolveAnyHandlers(type, fields, anyMethods[0], anyMethods[1], lookup), polySer,
+                resolveAnyHandlers(type, fields, anyMethods[0], anyMethods[1], bridges), polySer,
                 creator, deser, null, required, IdInfo.resolve(type, bridges));
     }
 
@@ -893,7 +912,7 @@ final class ClassMapping<T> implements Mapping<T> {
 
         return new ClassMapping<>(type, fields, ctor, null,
                 canUseFastPath ? nameMap : null, canUseFastPath,
-                resolveAnyHandlers(type, fields, anyMethods[0], anyMethods[1], lookup), polySer,
+                resolveAnyHandlers(type, fields, anyMethods[0], anyMethods[1], bridges), polySer,
                 creator, deser, builder, required, IdInfo.resolve(type, bridges));
     }
 
@@ -1160,7 +1179,7 @@ final class ClassMapping<T> implements Mapping<T> {
     private static AnyHandlers resolveAnyHandlers(Class<?> type, FieldMapping[] fields,
                                                   java.lang.reflect.AnnotatedElement setterElement,
                                                   java.lang.reflect.AnnotatedElement getterElement,
-                                                  MethodHandles.Lookup lookup) {
+                                                  List<AnnotationBridge> bridges) {
         if (setterElement == null && getterElement == null) return null;
         AnyMembers.Setter setter = AnyMembers.setter(type, setterElement);
         java.util.Set<String> knownNames = null;
@@ -1169,6 +1188,7 @@ final class ClassMapping<T> implements Mapping<T> {
             // keys are skipped entirely, never forwarded — Jackson parity).
             // @JqField program fields are excluded: their jsonName is not a lookup key.
             knownNames = new java.util.HashSet<>();
+            for (AnnotationBridge bridge : bridges) knownNames.addAll(bridge.resolveIgnoredProperties(type));
             for (FieldMapping field : fields) {
                 if (field.usesProgram()) continue;
                 knownNames.add(field.jsonName());
@@ -1338,6 +1358,10 @@ final class ClassMapping<T> implements Mapping<T> {
                 IdBindings.registerDeser(value, idInfo, instance);
             }
         }
+        if (orderedFields != null && creatorCovered == null && value instanceof JqObject ordered) {
+            bindInDocumentOrder(instance, ordered, mapper);
+            return instance;
+        }
         for (FieldMapping field : fields) {
             if (field.isIgnored() || field.skipDeserialize() || !field.hasSetter()) continue;
             // Creator-bound properties are already set (JSON parity: the
@@ -1360,6 +1384,32 @@ final class ClassMapping<T> implements Mapping<T> {
         }
         applyAnySetter(instance, value, mapper);
         return instance;
+    }
+
+    /**
+     * Any-setter POJOs bind like the direct plan: every member of the
+     * document in its order, each key going to its property (primary name
+     * or alias), to nothing when it is claimed but not bound, or to the
+     * any-setter.
+     */
+    private void bindInDocumentOrder(T instance, JqObject obj, JqMapper mapper) {
+        for (int i = 0; i < obj.size(); i++) {
+            String key = obj.keyAt(i);
+            Integer index = orderedFields.get(key);
+            try {
+                if (index == null) {
+                    if (anyHandlers.knownNames().contains(key)) continue;
+                    anyHandlers.setter().apply(instance, key, anyHandlers.setter().convert(obj.valueAt(i), mapper));
+                } else {
+                    fields[index].writeValue(instance, fields[index].convert(obj.valueAt(i), mapper));
+                }
+            } catch (JqMapperException e) {
+                throw e.prependPath(key);
+            } catch (Throwable e) {
+                throw new JqMapperException("Failed to apply any-setter for key '" + key
+                        + "' on " + type.getName(), e).prependPath(key);
+            }
+        }
     }
 
     /**

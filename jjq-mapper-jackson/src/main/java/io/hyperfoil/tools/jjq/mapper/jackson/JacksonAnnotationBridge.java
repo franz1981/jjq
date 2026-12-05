@@ -582,6 +582,11 @@ public class JacksonAnnotationBridge implements AnnotationBridge {
         return null;
     }
 
+    @Override
+    public Set<String> resolveIgnoredProperties(Class<?> type) {
+        return getIgnoredProperties(type);
+    }
+
     private Set<String> getIgnoredProperties(Class<?> type) {
         IgnoredProperties cached = ignoredProperties;
         if (cached != null && cached.type() == type) {
