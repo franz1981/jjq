@@ -40,4 +40,19 @@ public interface JjqBuildTimeConfig {
      */
     @WithDefault("true")
     boolean directReaders();
+
+    /**
+     * Make jjq the JSON engine of Quarkus REST and the REST client, in
+     * place of {@code quarkus-rest-jackson} and
+     * {@code quarkus-rest-client-jackson}: jjq then owns every JSON entity
+     * on the installed REST sides, unannotated server methods negotiate
+     * JSON by default, bindings are generated for the endpoint entity
+     * types, and the mapper uses the Quarkus Jackson 3 profile. Requires
+     * {@code io.hyperfoil.tools:jjq-mapper-jackson} among the application
+     * dependencies. Disabled by default: jjq then serves only
+     * {@code @JqMapped}, {@code @JqType}, {@code @JqKeys} and
+     * {@code JqValue} server entities.
+     */
+    @WithDefault("false")
+    boolean restReplacement();
 }
