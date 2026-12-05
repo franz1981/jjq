@@ -73,9 +73,11 @@ public interface DirectReader<T> {
      * document framing. Generated list readers drive this per array
      * element; the cursor must sit on the element's opening brace.
      *
-     * <p>The default implementation is unsupported: only generated
-     * readers (which share their decode with a generated list reader)
-     * override it. Not intended for direct use by application code.</p>
+     * <p>The default implementation falls back: a reader that only
+     * decodes whole documents leaves elements and map values to the
+     * existing path. Generated readers (which share their decode with a
+     * generated list reader) override it. Not intended for direct use by
+     * application code.</p>
      *
      * @param cursor the cursor positioned at the element's opening brace
      * @param mapper the application mapper (reserved, as in {@link #read})
@@ -88,8 +90,7 @@ public interface DirectReader<T> {
      *         indexed errors)
      */
     default Object readAt(io.hyperfoil.tools.jjq.value.JqValues.JqCursor cursor, JqMapper mapper) {
-        throw new UnsupportedOperationException(
-                "This reader does not support element decoding: " + getClass().getName());
+        throw DirectReadFallbackException.INSTANCE;
     }
 
     /**

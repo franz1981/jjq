@@ -228,4 +228,23 @@ class RootMapReadTest {
                 () -> mapper.fromJsonStrict(utf8("{\"values\":[1}"), Shell.class));
         assertEquals(tree.getMessage(), direct.getMessage());
     }
+
+    @Test
+    void documentOnlyValueReaderLeavesTheMapToTheGeneralPath() {
+        DirectReader<Element> documentOnly = new DirectReader<>() {
+            @Override
+            public Class<Element> type() {
+                return Element.class;
+            }
+
+            @Override
+            public Element read(byte[] json, JqMapper m) {
+                throw DirectReadFallbackException.INSTANCE;
+            }
+        };
+        JqMapper registered = JqMapper.builder().registerDirectReader(documentOnly).build();
+        byte[] json = utf8("{\"He\":{\"name\":\"Helium\",\"number\":2,\"group\":18}}");
+        assertEquals(mapper.<Map<String, Element>>fromJsonStrict(json, type("elements")),
+                registered.<Map<String, Element>>fromJsonStrict(json, type("elements")));
+    }
 }
