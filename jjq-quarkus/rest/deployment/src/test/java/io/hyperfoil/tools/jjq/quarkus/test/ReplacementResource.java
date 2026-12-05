@@ -10,6 +10,8 @@ import java.lang.annotation.Target;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 
+import io.hyperfoil.tools.jjq.quarkus.test.other.ProtectedBase;
+import io.vertx.core.json.JsonObject;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NameBinding;
@@ -35,6 +37,15 @@ public class ReplacementResource {
     }
 
     public record Owned(String value) {
+    }
+
+    public record Rejecting(int x) {
+        public Rejecting {
+            throw new IllegalStateException("rejected");
+        }
+    }
+
+    public static class Exposed extends ProtectedBase {
     }
 
     @NameBinding
@@ -68,6 +79,24 @@ public class ReplacementResource {
     @Produces("application/vnd.jjq+json")
     public ElementResponse vendor(@QueryParam("group") int group, ElementResponse element) {
         return new ElementResponse(element.name(), element.number(), group);
+    }
+
+    @POST
+    @Path("json")
+    public JsonObject json(JsonObject object) {
+        return object.put("seen", true);
+    }
+
+    @POST
+    @Path("rejecting")
+    public int rejecting(Rejecting rejecting) {
+        return rejecting.x();
+    }
+
+    @GET
+    @Path("exposed")
+    public Exposed exposed() {
+        return new Exposed();
     }
 
     @GET

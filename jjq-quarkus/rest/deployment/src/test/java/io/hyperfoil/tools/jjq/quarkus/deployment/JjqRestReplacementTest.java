@@ -13,6 +13,7 @@ import io.hyperfoil.tools.jjq.mapper.MappingProfile;
 import io.hyperfoil.tools.jjq.quarkus.test.ReplacementResource;
 import io.hyperfoil.tools.jjq.quarkus.test.ReplacementResource.ElementResponse;
 import io.hyperfoil.tools.jjq.quarkus.test.ReplacementResource.ShellsResponse;
+import io.hyperfoil.tools.jjq.quarkus.test.other.ProtectedBase;
 import io.quarkus.test.QuarkusExtensionTest;
 import io.restassured.http.ContentType;
 import jakarta.inject.Inject;
@@ -30,7 +31,8 @@ class JjqRestReplacementTest {
             .withApplicationRoot(jar -> jar.addClasses(ReplacementResource.class,
                     ElementResponse.class, ShellsResponse.class, ReplacementResource.Owned.class,
                     ReplacementResource.Intercepted.class, ReplacementResource.OwnedWriter.class,
-                    ReplacementResource.Marker.class));
+                    ReplacementResource.Marker.class, ReplacementResource.Rejecting.class,
+                    ReplacementResource.Exposed.class, ProtectedBase.class));
 
     @Inject
     JqMapper mapper;
@@ -81,6 +83,13 @@ class JjqRestReplacementTest {
     void writerInterceptorPathWritesTheSameEntity() {
         given().when().get("/replacement/intercepted")
                 .then().statusCode(200).header("X-Intercepted", "true").body("shells", contains(2));
+    }
+
+    @Test
+    void constructorFailureIsABadRequest() {
+        given().contentType(ContentType.JSON).body("{\"x\":1}")
+                .when().post("/replacement/rejecting")
+                .then().statusCode(400);
     }
 
     @Test

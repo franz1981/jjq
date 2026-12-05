@@ -1357,47 +1357,57 @@ public class JjqProcessor {
                         }
                         // The user construction code runs last: never before
                         // complete validation, never retried on fallback.
-                        if (pojo) {
-                            // No-arg constructor, then one write per PRESENT
-                            // field in schema order (setter invoke or direct
-                            // field store). Absent keys skip the write so
-                            // POJO field initializers survive exactly like
-                            // the tree path's has() guard (Jackson parity);
-                            // explicit null counts as present and overwrites.
-                            // Measured cost: the 20 guard branches add
-                            // ~5% on all-fields-present documents (the
-                            // tail's share of a 54ns read); an all-present
-                            // fast path was tried and REVERTED — doubling
-                            // the write emission grew the non-grouped read()
-                            // past a compile-quality threshold and cost
-                            // more on every shape.
-                            LocalVar obj = bc.localVar("pojo", bc.new_(ConstructorDesc.of(type)));
-                            for (int i = 0; i < fields.size(); i++) {
-                                final int fi = i;
-                                final BindingSchema.PojoWrite write = pojoWrites[i];
-                                long present = 1L << i;
-                                bc.if_(bc.ne(bc.and(seenBits, Const.of(present)), Const.of(0L)),
-                                        t -> {
-                                            if (write.setter() != null) {
-                                                t.invokeVirtual(MethodDesc.of(write.setter()),
-                                                        obj, values.get(fi));
-                                            } else {
-                                                t.set(obj.field(FieldDesc.of(write.field())),
-                                                        values.get(fi));
-                                            }
-                                        });
-                            }
-                            bc.return_(obj);
-                        } else {
-                            List<Expr> args = new ArrayList<>(fields.size());
-                            List<BindingSchema.Field> byCtor = new ArrayList<>(fields);
-                            byCtor.sort(java.util.Comparator.comparingInt(BindingSchema.Field::constructorIndex));
-                            for (BindingSchema.Field field : byCtor) {
-                                args.add(values.get(fields.indexOf(field)));
-                            }
-                            bc.return_(bc.new_(
-                                    ConstructorDesc.of(type, ctorTypes), args));
-                        }
+                        // A failure of that code is a binding failure, as on
+                        // the general path, and not a fallback: it must not
+                        // run again.
+                        bc.try_(tc -> {
+                            tc.body(cb -> {
+                                if (pojo) {
+                                    // No-arg constructor, then one write per PRESENT
+                                    // field in schema order (setter invoke or direct
+                                    // field store). Absent keys skip the write so
+                                    // POJO field initializers survive exactly like
+                                    // the tree path's has() guard (Jackson parity);
+                                    // explicit null counts as present and overwrites.
+                                    // Measured cost: the 20 guard branches add
+                                    // ~5% on all-fields-present documents (the
+                                    // tail's share of a 54ns read); an all-present
+                                    // fast path was tried and REVERTED — doubling
+                                    // the write emission grew the non-grouped read()
+                                    // past a compile-quality threshold and cost
+                                    // more on every shape.
+                                    LocalVar obj = cb.localVar("pojo", cb.new_(ConstructorDesc.of(type)));
+                                    for (int i = 0; i < fields.size(); i++) {
+                                        final int fi = i;
+                                        final BindingSchema.PojoWrite write = pojoWrites[i];
+                                        long present = 1L << i;
+                                        cb.if_(cb.ne(cb.and(seenBits, Const.of(present)), Const.of(0L)),
+                                                t -> {
+                                                    if (write.setter() != null) {
+                                                        t.invokeVirtual(MethodDesc.of(write.setter()),
+                                                                obj, values.get(fi));
+                                                    } else {
+                                                        t.set(obj.field(FieldDesc.of(write.field())),
+                                                                values.get(fi));
+                                                    }
+                                                });
+                                    }
+                                    cb.return_(obj);
+                                } else {
+                                    List<Expr> args = new ArrayList<>(fields.size());
+                                    List<BindingSchema.Field> byCtor = new ArrayList<>(fields);
+                                    byCtor.sort(java.util.Comparator.comparingInt(BindingSchema.Field::constructorIndex));
+                                    for (BindingSchema.Field field : byCtor) {
+                                        args.add(values.get(fields.indexOf(field)));
+                                    }
+                                    cb.return_(cb.new_(
+                                            ConstructorDesc.of(type, ctorTypes), args));
+                                }
+                            });
+                            tc.catch_(Throwable.class, "failure", (cb, failure) -> cb.throw_(cb.new_(
+                                    ConstructorDesc.of(JqMapperException.class, String.class, Throwable.class),
+                                    Const.of("Failed to construct " + type.getName()), failure)));
+                        });
                     };
             cc.method("read", mc -> {
                 // Erased signature (Object, not T): the JVM resolves

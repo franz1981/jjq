@@ -1,5 +1,7 @@
 package io.hyperfoil.tools.jjq.quarkus.deployment;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import io.hyperfoil.tools.jjq.mapper.DirectReader;
 import io.hyperfoil.tools.jjq.mapper.JqMapper;
+import io.hyperfoil.tools.jjq.mapper.JqMapperException;
 import io.hyperfoil.tools.jjq.mapper.MappingProfile;
 
 /** Generated readers under the Quarkus Jackson 3 profile agree with the general binding. */
@@ -62,6 +65,17 @@ class ReplacementReaderGenerationTest {
     void nullElementOfAnOptionalPrimitiveArrayIsNotZero() throws Throwable {
         DirectReader<Object> reader = define(generate(MaybeInts.class));
         assertThrows(RuntimeException.class, () -> reader.read(utf8("{\"values\":[null]}"), jackson));
+    }
+
+    @Test
+    void constructorFailureIsABindingFailureAndRunsOnce() throws Throwable {
+        JqMapper mapper = JqMapper.builder().profile(MappingProfile.QUARKUS_JACKSON_3)
+                .registerDirectReader(define(generate(Rejecting.class))).build();
+        Rejecting.constructions = 0;
+        JqMapperException failure = assertThrows(JqMapperException.class,
+                () -> mapper.fromJsonStrict(utf8("{\"x\":1}"), Rejecting.class));
+        assertInstanceOf(IllegalStateException.class, failure.getCause());
+        assertEquals(1, Rejecting.constructions);
     }
 
 }
