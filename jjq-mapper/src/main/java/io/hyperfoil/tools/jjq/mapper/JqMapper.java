@@ -778,7 +778,7 @@ public final class JqMapper {
     private final ConcurrentHashMap<Type, Object> rootMapPlans = new ConcurrentHashMap<>();
     private static final Object NO_ROOT_MAP = new Object();
 
-    private RootMapRead rootMapPlan(Type type) {
+    RootMapRead rootMapPlan(Type type) {
         if (!(type instanceof ParameterizedType)) return null;
         Object plan = rootMapPlans.get(type);
         if (plan == null) {

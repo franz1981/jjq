@@ -50,6 +50,10 @@ final class RootMapRead {
     /** Entry count of the last decoded document, as a sizing hint; a stale read only costs a resize. */
     private int expectedEntries;
 
+    int expectedEntries() {
+        return expectedEntries;
+    }
+
     /** The plan for {@code type}, or null when the tree path keeps serving it. */
     static RootMapRead create(Type type, JqMapper mapper) {
         if (!(type instanceof ParameterizedType pt)) return null;

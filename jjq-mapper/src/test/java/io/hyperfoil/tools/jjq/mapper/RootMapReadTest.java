@@ -262,4 +262,33 @@ class RootMapReadTest {
         }
         assertEquals(0, DecodeProbe.TREE_PARSES.get());
     }
+
+    private static long allocatedByOneDecode(JqMapper m, byte[] json) {
+        var threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long before = threads.getCurrentThreadAllocatedBytes();
+        m.fromJsonStrict(json, type("shells"));
+        return threads.getCurrentThreadAllocatedBytes() - before;
+    }
+
+    @Test
+    void aRepeatedDocumentShapeAllocatesNoIntermediateTables() throws IOException {
+        byte[] shellsDoc = payload("shells.json");
+        for (int i = 0; i < 3000; i++) mapper.fromJsonStrict(shellsDoc, type("shells"));
+        long withoutHint = Long.MAX_VALUE;
+        long withHint = Long.MAX_VALUE;
+        for (int i = 0; i < 5; i++) {
+            mapper.fromJsonStrict(utf8("{}"), type("shells"));
+            withoutHint = Math.min(withoutHint, allocatedByOneDecode(mapper, shellsDoc));
+            withHint = Math.min(withHint, allocatedByOneDecode(mapper, shellsDoc));
+        }
+        assertTrue(withHint < withoutHint, withHint + " < " + withoutHint);
+    }
+
+    @Test
+    void theSizeHintIsCapped() {
+        StringBuilder json = new StringBuilder("{");
+        for (int i = 0; i < 1025; i++) json.append(i == 0 ? "" : ",").append("\"k").append(i).append("\":[]");
+        mapper.fromJsonStrict(utf8(json.append('}').toString()), type("shells"));
+        assertEquals(1024, mapper.rootMapPlan(type("shells")).expectedEntries());
+    }
 }
