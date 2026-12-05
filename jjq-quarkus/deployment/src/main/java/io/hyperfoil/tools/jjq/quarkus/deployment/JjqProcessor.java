@@ -2776,11 +2776,18 @@ public class JjqProcessor {
      * mapped-type and poly-family lists orders it after discovery.
      */
     @BuildStep
-    void reportJsonEndpoints(Capabilities capabilities,
+    void reportJsonEndpoints(Capabilities capabilities, JjqBuildTimeConfig config,
             CombinedIndexBuildItem combinedIndex,
             List<JjqMappedTypeBuildItem> mappedTypes,
             List<JjqPolyFamilyBuildItem> polyFamilies,
+            List<JjqRestEntityBuildItem> entities,
             BuildProducer<JjqEndpointReportBuildItem> report) {
+        if (config.restReplacement()) {
+            // jjq serves every JSON entity: the report is the discovered
+            // entities, not the annotation-based verdicts of the default mode.
+            report.produce(new JjqEndpointReportBuildItem(EndpointReport.entityReportEntries(entities)));
+            return;
+        }
         if (capabilities.isMissing(Capability.REST)) {
             return;
         }

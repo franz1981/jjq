@@ -87,7 +87,11 @@ public class JjqEndpointBindingsProcessor {
                 JjqEntityTypes.reach(type, entity.getDirection().read(), probeMapper, reached);
             }
         }
-        for (EndpointReport.Entry entry : EndpointReport.entityReportEntries(entities)) {
+        List<EndpointReport.Entry> report = EndpointReport.entityReportEntries(entities);
+        long dynamic = report.stream().filter(e -> e.verdict() == EndpointReport.Verdict.DYNAMIC).count();
+        LOG.infof("jjq: JSON entities: %d bound at build time, %d bound at I/O time", report.size() - dynamic,
+                dynamic);
+        for (EndpointReport.Entry entry : report) {
             if (entry.verdict() == EndpointReport.Verdict.DYNAMIC) {
                 LOG.infof("jjq: %s %s %s binds at I/O time (%s)", entry.httpMethod(), entry.path(),
                         entry.direction(), entry.reason());

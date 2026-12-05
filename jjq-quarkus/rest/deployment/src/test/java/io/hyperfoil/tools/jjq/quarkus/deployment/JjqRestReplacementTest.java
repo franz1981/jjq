@@ -5,6 +5,10 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.logging.LogRecord;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -33,7 +37,13 @@ class JjqRestReplacementTest {
                     ElementResponse.class, ShellsResponse.class, ReplacementResource.Owned.class,
                     ReplacementResource.Intercepted.class, ReplacementResource.OwnedWriter.class,
                     ReplacementResource.Marker.class, ReplacementResource.Rejecting.class,
-                    ReplacementResource.Exposed.class, ProtectedBase.class));
+                    ReplacementResource.Exposed.class, ProtectedBase.class))
+            .setLogRecordPredicate(record -> record.getMessage() != null && record.getMessage().contains("jjq:"))
+            .assertLogRecords(records -> {
+                List<String> messages = records.stream().map(LogRecord::getMessage).toList();
+                assertTrue(messages.stream().anyMatch(m -> m.contains("JSON entities")), messages.toString());
+                assertTrue(messages.stream().noneMatch(m -> m.contains("declined")), messages.toString());
+            });
 
     @Inject
     JqMapper mapper;
